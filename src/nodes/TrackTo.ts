@@ -110,7 +110,7 @@ export const TrackToNode: NodeDefinition<TrackToParams, TrackToConstraintValue> 
     // #1811 — the transform that came up the chain, changed by this constraint.
     world: { type: 'Matrix4', cardinality: 'single', world: true },
   },
-  // #1817 — 'stack': a step selected in the Constraint Stack keeps its object's stack on screen.
+  // #1817 — 'stack': a step selected in the Constraints card keeps its object's stack on screen.
   inspectorSections: ['constraint', 'driver', 'stack'],
   // The aim target is authored through the general node-ref picker (the same surface as
   // SampleGeometry/Solver), so a director can bind a Track-To's target from its own

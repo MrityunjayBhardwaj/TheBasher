@@ -7,7 +7,7 @@
 //
 // The rows must describe the fold — that is the invariant this guards.
 //
-// REF: src/app/ConstraintStackControls.tsx; src/app/constraintStack.ts;
+// REF: src/app/StackPanel.tsx; src/app/constraintStack.ts;
 //      src/app/OperatorStackRows.tsx (shared with the modifier stack);
 //      src/app/nodeConstraints.ts (the fold); docs/RELATIONAL-OPERATORS-DESIGN.md §8.
 

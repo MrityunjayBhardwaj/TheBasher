@@ -56,7 +56,7 @@ lands as a member, not a fourth sidecar.
 The user's question has a precise answer. Modifiers earned a stack because a
 geometry modifier **is a sub-chain**: `Box → Array → Mirror` is a linear wire of
 typed nodes, each consuming the previous node's `out`. `operatorStack.ts` owns that
-chain-wiring, and `ModifierStackControls.tsx` renders it.
+chain-wiring, and the Modifiers card (`DataStackCards.tsx`, drawn by `StackPanel.tsx`) renders it.
 
 Constraints never earned a stack because the **first** relational operator (Track-To,
 epic #201/#204) proved a constraint resolves **edge-less at the scene layer** — it
@@ -339,6 +339,8 @@ identical."
 
 ## 8. Phase 2 — the Constraints panel
 
+> #1818: the panels named in this section were retired. One stack panel (`src/app/StackPanel.tsx`) now draws the modifier, material and constraint stacks from the graph. This section is the original plan.
+
 Mirror `ModifierStackControls.tsx` exactly — it is the proven stack-UI template.
 
 - **`ConstraintStackControls.tsx`** in the NPanel `'constraint'` inspector section:
@@ -415,13 +417,13 @@ the god-class.
 
 ## Appendix A — grounded file map
 
-| Concern                              | File(s)                                                                                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| First-wins constraint scan (→ stack) | `src/app/nodeConstraints.ts` (`trackToForTarget:66`, `constraintTargetSet:97`, `resolveConstraintRotation:119`, `resolveTrackToTarget:178`) |
-| Edge-less constraint node            | `src/nodes/TrackTo.ts` (`mute:39`, `out socket:52`, `pure:true`)                                                                            |
-| Camera pose hook                     | `src/app/activeCamera.ts:332` (`resolveCameraPoseAt` applies `resolveTrackToTarget` → `pose.lookAt`)                                        |
-| SOP-stack precedent (edge-chain)     | `src/app/operatorStack.ts` (`enumerateOperatorStack`, `buildAdd/Move/Remove`); `src/app/ModifierStackControls.tsx` (panel UI to mirror)     |
-| Edge-less ordering precedent         | `src/nodes/ParamDriver.ts:70` (`order` field); `src/app/paramDrivers.ts` (the driver seam)                                                  |
-| Driver / sensor seam                 | `src/app/paramDrivers.ts`, `src/app/statefulOps.ts`, `src/nodes/geometryQuery.ts` (Ray sensor)                                              |
-| Sidecars to fold in (Phase 2)        | `src/app/CameraLookAtTarget.tsx`, `src/app/studioLightRig.ts`                                                                               |
-| Ground Truth                         | `ref/GROUND_TRUTH_HOUDINI_OPERATORS.md`, `…_DRIVERS_CONTROLLERS.md`, `…_RAY_SOP.md`                                                         |
+| Concern                              | File(s)                                                                                                                                               |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First-wins constraint scan (→ stack) | `src/app/nodeConstraints.ts` (`trackToForTarget:66`, `constraintTargetSet:97`, `resolveConstraintRotation:119`, `resolveTrackToTarget:178`)           |
+| Edge-less constraint node            | `src/nodes/TrackTo.ts` (`mute:39`, `out socket:52`, `pure:true`)                                                                                      |
+| Camera pose hook                     | `src/app/activeCamera.ts:332` (`resolveCameraPoseAt` applies `resolveTrackToTarget` → `pose.lookAt`)                                                  |
+| SOP-stack precedent (edge-chain)     | `src/app/operatorStack.ts` (`enumerateOperatorStack`, `buildAdd/Move/Remove`); `src/app/DataStackCards.tsx` (the Modifiers card, on `StackPanel.tsx`) |
+| Edge-less ordering precedent         | `src/nodes/ParamDriver.ts:70` (`order` field); `src/app/paramDrivers.ts` (the driver seam)                                                            |
+| Driver / sensor seam                 | `src/app/paramDrivers.ts`, `src/app/statefulOps.ts`, `src/nodes/geometryQuery.ts` (Ray sensor)                                                        |
+| Sidecars to fold in (Phase 2)        | `src/app/CameraLookAtTarget.tsx`, `src/app/studioLightRig.ts`                                                                                         |
+| Ground Truth                         | `ref/GROUND_TRUTH_HOUDINI_OPERATORS.md`, `…_DRIVERS_CONTROLLERS.md`, `…_RAY_SOP.md`                                                                   |

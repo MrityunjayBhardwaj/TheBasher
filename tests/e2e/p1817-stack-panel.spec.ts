@@ -1,4 +1,5 @@
-// #1817 — the Constraint Stack card in the running app. A chain built, blended, reordered and cut
+// #1817 — the Constraints card (first named the Constraint Stack) in the running app.
+// A chain built, blended, reordered and cut
 // through the stack panel moves the object the viewport draws, and a refused edit says why.
 
 import { expect, test } from './_fixtures';
@@ -73,7 +74,7 @@ const rowOrder = async (page: Page) =>
     (id) => !['e_c', 'e_cd'].includes(id) && !id.includes('_influence_'),
   );
 
-test('the Constraint Stack builds, blends, reorders and cuts a chain, and the object follows', async ({
+test('the Constraints card builds, blends, reorders and cuts a chain, and the object follows', async ({
   page,
 }) => {
   // A long UI journey (~25 clicks and hovers): about 2 s each on the slowest CI shard, past the

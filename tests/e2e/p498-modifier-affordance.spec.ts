@@ -14,7 +14,7 @@
 // ever reads zero, this spec is measuring itself and not the app.
 //
 // REF: src/app/dataSectionCapability.ts (the per-kind table);
-//      src/app/ModifierStackControls.tsx (the offer);
+//      src/app/DataStackCards.tsx (the offer);
 //      src/app/operatorStack.ts (`buildAddModifierOps` — the accept). Issues #498, #415.
 import { expect, test } from './_fixtures';
 import { openStackInFrame } from './_inspectorSections';

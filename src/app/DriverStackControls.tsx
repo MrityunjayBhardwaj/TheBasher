@@ -20,7 +20,7 @@
 //
 // REF: src/app/OperatorStackRows.tsx (the shared rows); src/app/driverStack.ts (the
 //      builders); src/app/paramDrivers.ts (the fold these rows describe);
-//      src/app/ConstraintStackControls.tsx (the pose twin).
+//      src/app/StackPanel.tsx (`ConstraintStackCard`) (the pose twin).
 
 import { useDagStore } from '../core/dag/store';
 import { useSelectionStore } from './stores/selectionStore';

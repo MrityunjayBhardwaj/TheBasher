@@ -39,7 +39,7 @@
 // REF: `.anvi/…/phases/ns-2-component-groups/PLAN.md` §8 step 1 + §2 clause 1;
 //      `CONTRACT-CENSUS.md` §3 #3 (the 14-site cost curve, 5 silent);
 //      src/app/operatorChain.ts (`MODIFIER_NODE_TYPES`);
-//      src/app/ModifierStackControls.tsx (`ADDABLE`);
+//      src/app/DataStackCards.tsx (`ADDABLE`);
 //      src/agent/mutators/builders/addModifier.ts (`ModifierType`);
 //      src/app/geometryRegistry.ts (`buildFromDescriptor`);
 //      tools/gates/sourceFiles.ts (the shared enumeration); issues #607, #660.

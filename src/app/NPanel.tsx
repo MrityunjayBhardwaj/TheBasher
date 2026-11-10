@@ -169,10 +169,8 @@ import { BakePoseConnector } from './animate/BakePoseConnector';
 import { WrapInRigConnector } from './animate/WrapInRigConnector';
 import { SceneEnvironmentControls } from './SceneEnvironmentControls';
 import { CameraLensControls } from './CameraLensControls';
-import { ModifierStackControls } from './ModifierStackControls';
-import { MaterialStackControls } from './MaterialStackControls';
+import { MaterialCard, ModifiersCard } from './DataStackCards';
 import { MaterialLinkControls } from './MaterialLinkControls';
-import { ConstraintStackControls } from './ConstraintStackControls';
 import { ConstraintStackCard } from './StackPanel';
 import { influenceOf, readChain, setInfluenceOps } from '../core/dag/chainEdit';
 import { DriverStackControls } from './DriverStackControls';
@@ -4477,12 +4475,12 @@ const SECTION_CONTROL_RENDERERS: SectionControlRenderers = {
   ),
   modifierStack: (ctx) => (
     <StackInset>
-      <ModifierStackControls nodeId={ctx.paramsNodeId} />
+      <ModifiersCard nodeId={ctx.paramsNodeId} />
     </StackInset>
   ),
   materialStack: (ctx) => (
     <StackInset>
-      <MaterialStackControls nodeId={ctx.paramsNodeId} />
+      <MaterialCard nodeId={ctx.paramsNodeId} />
     </StackInset>
   ),
   materialLink: (ctx) => (
@@ -4490,15 +4488,9 @@ const SECTION_CONTROL_RENDERERS: SectionControlRenderers = {
       <MaterialLinkControls nodeId={ctx.paramsNodeId} />
     </StackInset>
   ),
-  constraintStack: (ctx) => (
-    <>
-      <StackInset>
-        <ConstraintStackControls nodeId={ctx.paramsNodeId} />
-      </StackInset>
-      {/* Carries its own px-3, like a param row. */}
-      <InfluenceRow nodeId={ctx.paramsNodeId} />
-    </>
-  ),
+  // #1818 — the step's place in its object's stack is the Constraints card ('stack'); here is
+  // only what belongs to the step itself. It carries its own px-3, like a param row.
+  constraintStack: (ctx) => <InfluenceRow nodeId={ctx.paramsNodeId} />,
   driverStack: (ctx) => <DriverStackControls nodeId={ctx.paramsNodeId} />,
   curvePoints: (ctx) => <CurvePointRows nodeId={ctx.paramsNodeId} />,
   channelExtend: (ctx) => <ChannelExtendControls nodeId={ctx.paramsNodeId} />,

@@ -549,7 +549,7 @@ describe("#394 S3d — the material lane's ACCEPT, at the one authority both cal
 
   it('OFFER == ACCEPT: the predicate the panel asks is the one the builder asks', () => {
     // [[V108]] asserted as an equality over every base in the default project rather than
-    // as two lists that happen to agree. `canWearMaterial` is what MaterialStackControls
+    // as two lists that happen to agree. `canWearMaterial` is what the Material card
     // computes `addable` from, and what `buildAddMaterialOpOps` gates on — so this is a
     // check that the ONE predicate really is one, not that two spellings match today.
     const state = buildDefaultDagState();

@@ -13,11 +13,12 @@
 // vertex count is asserted as a RATIO against the runtime-derived source count,
 // never a box constant — primitive-agnostic, so the retarget changes no numbers.
 //
-// REF: src/app/ModifierStackControls.tsx; src/app/operatorStack.ts;
+// REF: src/app/DataStackCards.tsx; src/app/operatorStack.ts;
 //      src/app/NPanel.tsx (the 'modifier' section); vyapti V58.
 
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
+import { addFromCard, clickRowEdit, stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -159,13 +160,13 @@ test.beforeEach(async ({ page }) => {
 test('#209 — "+ Array" adds a modifier and the viewport renders the merged array', async ({
   page,
 }) => {
-  const stack = page.getByTestId('modifier-stack');
+  const stack = stackCard(page, 'modifier');
   await expect(stack).toBeVisible();
   await expect(stack.getByText('No modifiers.')).toBeVisible();
 
   expect(cubeVerts).toBeGreaterThan(0);
 
-  await page.getByTestId('modifier-add-ArrayModifier').click();
+  await addFromCard(page, 'modifier', 'ArrayModifier');
 
   // A modifier row appears in the stack...
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
@@ -210,13 +211,13 @@ test('#209 — "+ Array" adds a modifier and the viewport renders the merged arr
 });
 
 test('#209 — a second add stacks, and delete removes a modifier', async ({ page }) => {
-  const stack = page.getByTestId('modifier-stack');
-  await page.getByTestId('modifier-add-ArrayModifier').click();
+  const stack = stackCard(page, 'modifier');
+  await addFromCard(page, 'modifier', 'ArrayModifier');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
-  await page.getByTestId('modifier-add-ArrayModifier').click();
+  await addFromCard(page, 'modifier', 'ArrayModifier');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(2);
 
   // Delete the first row → back to one modifier (chain splices closed).
-  await stack.locator('[data-testid^="modifier-remove-"]').first().click();
+  await clickRowEdit(stack, 'modifier', 'remove');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
 });

@@ -208,7 +208,7 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
     // and no evaluator — it is a pure, allocation-free predicate over params. Five other
     // node types declare 'material' without being on the lane (`Material` itself, the
     // scene-band `MaterialOverride`, `GltfData`, `GltfAsset`, `ScatterNode`), so the
-    // control renders NOTHING for them, decided inside `MaterialStackControls` where the
+    // control renders NOTHING for them, decided inside `MaterialCard` where the
     // question can actually be asked. Stated here so the split does not read as an
     // oversight: the table gates on declaration, the component gates on the lane.
     //

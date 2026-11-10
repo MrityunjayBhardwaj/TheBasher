@@ -412,7 +412,7 @@ export function buildAddModifierOps(
  *
  * Gating the panel's `onAdd` instead would leave the agent free to build the same graph,
  * which is precisely the argument that put `canModifyGeometry` in `buildAddModifierOps`
- * rather than in `ModifierStackControls`.
+ * rather than in `ModifiersCard`.
  */
 export function buildAddMaterialOpOps(
   state: DagState,

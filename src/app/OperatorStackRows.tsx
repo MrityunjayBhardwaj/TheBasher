@@ -19,8 +19,12 @@
 // modifier, `mute` on a constraint) still renders through one path; each op-builder
 // writes its own param.
 //
-// REF: src/app/ModifierStackControls.tsx + src/app/ConstraintStackControls.tsx (the
-//      two callers); src/app/operatorStack.ts + src/app/constraintStack.ts (builders).
+// #1818 — the modifier, material and constraint stacks moved onto the one stack panel
+// (src/app/StackPanel.tsx), which draws them from the graph. The driver stack is the one caller
+// left (src/app/DriverStackControls.tsx): drivers order by a field, not by wires, until #1866
+// makes a driver a wire into the setting it drives.
+//
+// REF: src/app/DriverStackControls.tsx (the caller); src/app/StackPanel.tsx (what replaced the rest).
 
 import type { ReactNode } from 'react';
 

@@ -378,8 +378,8 @@ describe('ns-2 step 3 — the bypass, censused with its category attached', () =
     for (const [file, pattern] of [
       ['src/app/operatorChain.ts', /MODIFIER_NODE_TYPES/],
       ['src/app/operatorChain.ts', /EFFECT_NODE_TYPES/],
-      ['src/app/ModifierStackControls.tsx', /const ADDABLE\b/],
-      ['src/app/MaterialStackControls.tsx', /const ADDABLE\b/],
+      // #1818 — both "+ Add" menus now live on the Modifiers and Material cards.
+      ['src/app/DataStackCards.tsx', /const ADDABLE\b/],
     ] as const) {
       const body = FILES.find(([p]) => p === file)?.[1];
       expect(body, `${file} must still be readable`).toBeDefined();

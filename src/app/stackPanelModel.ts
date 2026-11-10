@@ -93,7 +93,7 @@ export function offersAt(state: DagState, output: NodeRef, place: StackPlace): O
 }
 
 /**
- * The object whose Constraint Stack a selected node shows: a constraint step's own object (its
+ * The object whose Constraints card a selected node shows: a constraint step's own object (its
  * `target`), or the object whose lane a hand-wired node (a Mix, a Lag) feeds, so selecting any row
  * keeps the stack on screen, as the old Constraints card did.
  */

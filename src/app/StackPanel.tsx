@@ -14,13 +14,14 @@
 //     unique each run one edit, and a refused edit says why on the panel.
 //
 // It grows out of `OperatorStackRows.tsx` (#312), the shared row of the four stacks today: the
-// same look and buttons, over a tree instead of a list. #1818 moves those stacks onto it.
+// same look and buttons, over a tree instead of a list. #1818 moved the modifier, material and
+// constraint stacks onto it (src/app/DataStackCards.tsx, `ConstraintStackCard` below).
 //
 // REF: issue #1817 and the mockup on #1815; src/app/stackPanelModel.ts; src/app/stackEdit.ts.
 
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { useDagStore } from '../core/dag/store';
-import type { EvalCtx, NodeRef } from '../core/dag/types';
+import type { EvalCtx, Node, NodeRef } from '../core/dag/types';
 import { usePlayheadFor } from './animate/usePlayheadFor';
 import { useSelectionStore } from './stores/selectionStore';
 import { planStackEdit, type StackEdit, type StackPlace } from './stackEdit';
@@ -54,19 +55,42 @@ export interface StackPanelProps {
    * drawn. The view stays rooted at `output`, so a row can still go on top of the lane's top row.
    */
   readonly lane?: string;
+  /**
+   * Show only the lane's own rows whose node passes (#1818): the Modifiers and Material cards share
+   * one data lane, and each shows its own operators while the other's pass through, still in place.
+   * What hangs under a shown row is drawn whole.
+   */
+  readonly only?: (node: Node) => boolean;
+  /** What "+" offers, narrowed and ordered for this card. */
+  readonly shapeOffers?: (offers: Offer[]) => Offer[];
+  /** Said when the lane shows no rows. */
+  readonly emptyLabel?: string;
 }
 
-/** The Constraint Stack card: the constraints lane of the selected object, or of a selected step's. */
+/** The Constraints card: the constraints lane of the selected object, or of a selected step's. */
 export function ConstraintStackCard({ nodeId }: { readonly nodeId: string }) {
   const object = useDagStore((s) => stackObjectOf(s.state, nodeId));
   const output = useMemo(() => ({ node: object, socket: 'out' }), [object]);
   return <StackPanel output={output} lane="constraints" testIdPrefix="constraint-chain" />;
 }
 
+/** Where ▲ and ▼ move a row to, in the tree's order; null where it cannot go. */
+interface Steps {
+  readonly up: number | null;
+  readonly down: number | null;
+}
+
 /** The key a template row's inside opens and closes by. */
 const insideKey = (row: StackNodeRow) => `${row.key}:inside`;
 
-export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelProps) {
+export function StackPanel({
+  output,
+  testIdPrefix = 'stack',
+  lane,
+  only,
+  shapeOffers,
+  emptyLabel,
+}: StackPanelProps) {
   const state = useDagStore((s) => s.state);
   const selectedNodeId = useSelectionStore((s) => s.selectedNodeId);
   const select = useSelectionStore((s) => s.select);
@@ -120,7 +144,8 @@ export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelP
 
   function openMenu(place: StackPlace, at: string) {
     if (menu?.at === at) return setMenu(null);
-    const offers = offersAt(useDagStore.getState().state, output, place);
+    const all = offersAt(useDagStore.getState().state, output, place);
+    const offers = shapeOffers ? shapeOffers(all) : all;
     setNotice(offers.length === 0 ? 'Nothing can go there.' : null);
     setMenu(offers.length > 0 ? { place, offers, at } : null);
   }
@@ -269,12 +294,7 @@ export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelP
     );
   }
 
-  function renderNode(
-    row: StackNodeRow,
-    run_: readonly StackRow[],
-    index: number,
-    named: string | null,
-  ): ReactNode {
+  function renderNode(row: StackNodeRow, steps: Steps, named: string | null): ReactNode {
     const editable = named === null;
     const view = rowView(state, row, ctx, uiEvaluatorCache);
     const active = row.nodeId === selectedNodeId;
@@ -342,9 +362,12 @@ export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelP
                 type="button"
                 data-testid={`${p}-up-${row.key}`}
                 className={BTN}
-                disabled={index === 0}
+                disabled={steps.up === null}
                 title="Move up (applied later)"
-                onClick={() => run({ kind: 'move', row: row.key, to: index - 1 }, 'stack: move')}
+                onClick={() =>
+                  steps.up !== null &&
+                  run({ kind: 'move', row: row.key, to: steps.up }, 'stack: move')
+                }
               >
                 ▲
               </button>
@@ -352,9 +375,12 @@ export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelP
                 type="button"
                 data-testid={`${p}-down-${row.key}`}
                 className={BTN}
-                disabled={index === run_.length - 1}
+                disabled={steps.down === null}
                 title="Move down (applied earlier)"
-                onClick={() => run({ kind: 'move', row: row.key, to: index + 1 }, 'stack: move')}
+                onClick={() =>
+                  steps.down !== null &&
+                  run({ kind: 'move', row: row.key, to: steps.down }, 'stack: move')
+                }
               >
                 ▼
               </button>
@@ -478,13 +504,27 @@ export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelP
    * last-applied step's output is the run's result — so it is drawn in tree order, and each row
    * keeps its index in the tree's order, which is what the edits speak.
    */
-  function renderRun(list: readonly StackRow[], named: string | null = null): ReactNode {
-    const applied = list.map((row, i) => ({ row, i }));
+  function renderRun(
+    list: readonly StackRow[],
+    named: string | null = null,
+    shows: (row: StackRow) => boolean = () => true,
+  ): ReactNode {
+    // The indices of the rows drawn, in the tree's order: a move steps to the next one drawn, past
+    // any row this card passes through, so the hidden rows keep their order among themselves.
+    const drawn = list.flatMap((row, i) => (shows(row) ? [i] : []));
+    const stepsOf = (i: number): Steps => {
+      const at = drawn.indexOf(i);
+      return {
+        up: at > 0 ? drawn[at - 1] : null,
+        down: at < drawn.length - 1 ? drawn[at + 1] : null,
+      };
+    };
+    const applied = drawn.map((i) => ({ row: list[i], i }));
     return (
       <div className="flex flex-col gap-0.5">
         {applied.map(({ row, i }) =>
           row.kind === 'node' ? (
-            renderNode(row, list, i, named)
+            renderNode(row, stepsOf(i), named)
           ) : (
             <div
               key={row.key}
@@ -523,13 +563,42 @@ export function StackPanel({ output, testIdPrefix = 'stack', lane }: StackPanelP
     if (top?.kind !== 'node') return null;
     const groups = top.groups.filter((g) => g.socket === socket);
     const at = `${top.key}:${socket}:route`;
+    const shows = (row: StackRow) => {
+      if (!only) return true;
+      const node = state.nodes[row.nodeId];
+      return node !== undefined && only(node);
+    };
+    const shown = groups.some((g) => g.rows.some(shows));
+    // On a filtered card, "+ add" is always there, as the old stacks' was, and puts the new row
+    // where the next one would go: applied last, right under the output, so it sits above the rows,
+    // where the new one appears (last applied on top, 2026-11-22).
+    const first = groups[0]?.rows[0];
+    const lastAt = first ? `${first.key}:last` : at;
     return (
       <>
+        {first && only ? (
+          <>
+            <button
+              type="button"
+              data-testid={`${p}-add-first`}
+              className={`${CHIP} self-start`}
+              onClick={() => openMenu({ above: first.key }, lastAt)}
+            >
+              + add
+            </button>
+            {menuFor(lastAt)}
+          </>
+        ) : null}
         {groups.map((g) => (
           <div key={g.key} className="flex flex-col gap-0.5">
-            {renderRun(g.rows)}
+            {renderRun(g.rows, null, shows)}
           </div>
         ))}
+        {!shown && emptyLabel ? (
+          <p data-testid={`${p}-empty`} className="px-1 py-0.5 text-fg/60">
+            {emptyLabel}
+          </p>
+        ) : null}
         {groups.length === 0 ? (
           <>
             <button

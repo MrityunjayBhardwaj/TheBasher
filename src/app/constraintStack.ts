@@ -16,7 +16,7 @@
 // for free, V1), mirroring operatorStack/studioProfiles.
 //
 // REF: src/app/nodeConstraints.ts (the shared enumeration + the fold);
-//      src/app/ConstraintStackControls.tsx (the panel); src/app/operatorStack.ts (the
+//      src/app/StackPanel.tsx (`ConstraintStackCard`) (the panel); src/app/operatorStack.ts (the
 //      SOP twin); docs/RELATIONAL-OPERATORS-DESIGN.md §8.
 
 import { createEvaluatorCache, type EvaluatorCache } from '../core/dag/evaluator';

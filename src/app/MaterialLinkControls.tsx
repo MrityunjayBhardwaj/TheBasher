@@ -43,7 +43,7 @@
 // without a change here.
 //
 // REF: src/app/materialLink.ts (every builder + the entry-0 read); src/nodes/materialSocket.ts
-//      (socket supersedes param, wholesale); src/app/MaterialStackControls.tsx (the
+//      (socket supersedes param, wholesale); src/app/DataStackCards.tsx (the
 //      operators composed OVER whatever this row selects); src/app/NPanel.tsx (renders
 //      this at the head of the 'material' section). Issues #394, #510, #525.
 
