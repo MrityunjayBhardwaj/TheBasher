@@ -105,6 +105,16 @@ describe('the Modifiers card', () => {
       1,
     );
   });
+
+  it('on a camera it offers nothing and says why, where a mesh offers "+ add"', () => {
+    const camera = (dag().nodes.n_camera?.inputs.data as NodeRef | undefined)?.node;
+    expect(camera).toBeDefined();
+    act(() => root.render(<ModifiersCard nodeId={camera!} />));
+    expect(el('modifier-add-first')).toBeNull();
+    expect(el('modifier-not-applicable')).not.toBeNull();
+    act(() => root.render(<ModifiersCard nodeId={box} />));
+    expect(el('modifier-add-first')).not.toBeNull();
+  });
 });
 
 describe('the Material card', () => {

@@ -17,7 +17,7 @@ import type { Node } from '../core/dag/types';
 import { isMaterialLaneOperator, isModifierNode } from './operatorChain';
 import { addableOperators, type AddableOperator } from './operatorMenu';
 import { resolveStackBase, resolveStackObject } from './operatorStack';
-import { canModifyGeometry, resolveDataKind } from './modifierGeometry';
+import { canModifyGeometry, canWearMaterial, resolveDataKind } from './modifierGeometry';
 import { dataSectionCapability } from './dataSectionCapability';
 import { uiEvaluatorCache } from './uiEvaluatorCache';
 import { SkinBindControls } from './SkinBindControls';
@@ -141,6 +141,7 @@ export function ModifiersCard({ nodeId }: { readonly nodeId: string }) {
           only={isModifier}
           shapeOffers={shape}
           emptyLabel="No modifiers."
+          canAdd={canAdd}
           testIdPrefix="modifier"
         />
       ) : (
@@ -183,6 +184,7 @@ export function MaterialCard({ nodeId }: { readonly nodeId: string }) {
           only={isMaterialOp}
           shapeOffers={shape}
           emptyLabel="No material operators."
+          canAdd={canWearMaterial(state, base, uiEvaluatorCache)}
           testIdPrefix="material-op"
         />
       ) : null}

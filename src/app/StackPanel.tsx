@@ -65,6 +65,11 @@ export interface StackPanelProps {
   readonly shapeOffers?: (offers: Offer[]) => Offer[];
   /** Said when the lane shows no rows. */
   readonly emptyLabel?: string;
+  /**
+   * False when nothing this card offers can go on the lane at all (a camera has no geometry to
+   * reshape): then it shows no "+ add", rather than one whose menu is always empty.
+   */
+  readonly canAdd?: boolean;
 }
 
 /** The Constraints card: the constraints lane of the selected object, or of a selected step's. */
@@ -90,6 +95,7 @@ export function StackPanel({
   only,
   shapeOffers,
   emptyLabel,
+  canAdd = true,
 }: StackPanelProps) {
   const state = useDagStore((s) => s.state);
   const selectedNodeId = useSelectionStore((s) => s.selectedNodeId);
@@ -576,7 +582,7 @@ export function StackPanel({
     const lastAt = first ? `${first.key}:last` : at;
     return (
       <>
-        {first && only ? (
+        {first && only && canAdd ? (
           <>
             <button
               type="button"
