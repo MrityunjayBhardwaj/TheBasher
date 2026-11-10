@@ -48,6 +48,7 @@
 
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
+import { addFromCard, stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -208,8 +209,8 @@ test.beforeEach(async ({ page }) => {
 
 /** Adds the bevel through the panel and returns the minted modifier's node id. */
 async function addBevel(page: import('@playwright/test').Page): Promise<string> {
-  const stack = page.getByTestId('modifier-stack');
-  await page.getByTestId('modifier-add-BevelModifier').click();
+  const stack = stackCard(page, 'modifier');
+  await addFromCard(page, 'modifier', 'BevelModifier');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
   const testId = await stack
     .locator('[data-testid^="modifier-row-"]')
@@ -219,14 +220,15 @@ async function addBevel(page: import('@playwright/test').Page): Promise<string> 
 }
 
 test('#818 — the Modifiers menu OFFERS a Bevel, which is the whole claim', async ({ page }) => {
-  const stack = page.getByTestId('modifier-stack');
+  const stack = stackCard(page, 'modifier');
   await expect(stack).toBeVisible();
   await expect(stack.getByText('No modifiers.')).toBeVisible();
 
   // Membership is derived from `chain.section`, so this button existing is the declaration
   // reaching a director. Before #818 the kind existed and this button did not.
-  await expect(page.getByTestId('modifier-add-BevelModifier')).toBeVisible();
-  await expect(page.getByTestId('modifier-add-BevelModifier')).toHaveText(/Bevel/);
+  await page.getByTestId('modifier-add-first').click();
+  await expect(page.getByTestId('modifier-offer-BevelModifier')).toBeVisible();
+  await expect(page.getByTestId('modifier-offer-BevelModifier')).toHaveText(/Bevel/);
 });
 
 test('#818 — adding it chamfers the cube: 24 → 96, the arity multiset from the render side', async ({

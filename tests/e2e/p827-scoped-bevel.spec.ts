@@ -95,6 +95,7 @@
 
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
+import { addFromCard, stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -247,8 +248,8 @@ test.beforeEach(async ({ page }) => {
 
 /** Adds the bevel through the panel and returns the minted modifier's node id. */
 async function addBevel(page: import('@playwright/test').Page): Promise<string> {
-  const stack = page.getByTestId('modifier-stack');
-  await page.getByTestId('modifier-add-BevelModifier').click();
+  const stack = stackCard(page, 'modifier');
+  await addFromCard(page, 'modifier', 'BevelModifier');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
   const testId = await stack
     .locator('[data-testid^="modifier-row-"]')

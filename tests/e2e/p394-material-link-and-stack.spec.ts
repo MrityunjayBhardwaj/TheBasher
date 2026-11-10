@@ -40,6 +40,7 @@
 
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
+import { stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -162,7 +163,7 @@ test('#394 S3d — the data-block row and the operator stack both render on a da
   await openInspectorSection(page, 'material');
 
   await expect(page.getByTestId('material-link')).toBeVisible();
-  await expect(page.getByTestId('material-op-stack')).toBeVisible();
+  await expect(stackCard(page, 'material-op')).toBeVisible();
   // Unlinked reads as INLINE, not as an empty pointer — sharing is a stated fact in
   // both directions or the count means nothing.
   await expect(page.getByTestId('material-link-status')).toContainText('inline');
@@ -326,7 +327,7 @@ test('#394 S3d — a Material node gets neither surface, and the section still r
   // error, and an empty one reads as "this material has no operators yet" — a sentence
   // about the wrong noun.
   await expect(page.getByTestId('material-link')).toHaveCount(0);
-  await expect(page.getByTestId('material-op-stack')).toHaveCount(0);
+  await expect(stackCard(page, 'material-op')).toHaveCount(0);
 });
 
 test('#394 S3d — two objects, one material, edited once: the payoff on the rendered mesh', async ({

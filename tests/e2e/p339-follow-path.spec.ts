@@ -19,8 +19,8 @@
 // a test that reaches past the affordance cannot test the affordance (#327).
 
 import { expect, test } from './_fixtures';
+import { addConstraint } from './_stackCard';
 import { splitCurveOps } from './_splitCurve';
-import { openInspectorSection } from './_inspectorSections';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -172,14 +172,8 @@ test('the director adds Follow Path from the panel, binds it via the picker, and
   await page.evaluate(() =>
     (window as unknown as UiWindow).__basher_selection.getState().select('n_box'),
   );
-  await openInspectorSection(page, 'constraint');
-  const stack = page.getByTestId('constraint-stack');
-  await expect(stack).toBeVisible();
-  await page.getByTestId('constraint-add-FollowPath').click();
-
-  const rows = stack.locator('[data-testid^="constraint-row-"]');
-  await expect(rows).toHaveCount(1);
-  const fpId = (await rows.first().getAttribute('data-testid'))!.replace('constraint-row-', '');
+  // #1818 — the stack is the Constraints card; the new step is applied last.
+  const fpId = await addConstraint(page, 'n_box', 'FollowPath');
 
   // A freshly added Follow-Path has no curve — it is DEGENERATE and must move nothing.
   // (An unbound constraint that yanked the object to the origin would be worse than none.)
@@ -191,7 +185,7 @@ test('the director adds Follow Path from the panel, binds it via the picker, and
   // Bind it to the path with the REAL picker (#341): select the constraint's row so its
   // inspector shows, then choose the curve in the node-ref <select>. evalTime → 1 (the path
   // end) is set through an op — evalTime is a plain number field, not the gap #341 closed.
-  await rows.first().locator('button').first().click();
+  await page.getByTestId(`constraint-chain-row-${fpId}`).locator('button').first().click();
   await page.getByTestId(`inspector-noderef-${fpId}-curve`).selectOption(curveId);
   await page.evaluate((id) => {
     (window as unknown as UiWindow).__basher_dag
@@ -222,8 +216,11 @@ test('the director adds Follow Path from the panel, binds it via the picker, and
   await page.evaluate(() =>
     (window as unknown as UiWindow).__basher_selection.getState().select('n_box'),
   );
-  await page.getByTestId(`constraint-mute-${fpId}`).click();
-  await expect(page.getByTestId(`constraint-mute-${fpId}`)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId(`constraint-chain-mute-${fpId}`).click();
+  await expect(page.getByTestId(`constraint-chain-mute-${fpId}`)).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.waitForTimeout(300);
   const muted = await renderedWorldPosition(page, 'n_box');
   expect(

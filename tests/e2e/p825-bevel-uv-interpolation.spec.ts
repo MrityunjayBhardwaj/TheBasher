@@ -40,6 +40,7 @@
 
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
+import { addFromCard, stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -171,8 +172,8 @@ test('#825 — a bevelled mesh carries INTERPOLATED uvs on the object three.js m
   expect(new Set(before.map((n) => Math.round(n * 1e6) / 1e6))).toEqual(new Set([0, 1]));
 
   // Added through the real panel button — the road a director drives.
-  const stack = page.getByTestId('modifier-stack');
-  await page.getByTestId('modifier-add-BevelModifier').click();
+  const stack = stackCard(page, 'modifier');
+  await addFromCard(page, 'modifier', 'BevelModifier');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
   const row = stack.locator('[data-testid^="modifier-row-"]').first();
   const modifierId = (await row.getAttribute('data-testid'))!.replace('modifier-row-', '');
