@@ -4,13 +4,11 @@
 //
 // THE SPLIT (why this is a component and not a hook or a base class):
 //   - PRESENTATION is genuinely identical across stacks → this file, once.
-//   - ENUMERATION and the OP-BUILDERS are genuinely different → NOT shared:
-//       geometry (SOP)  : an edge-wired sub-chain — enumerateModifierStack, and
-//                         add/move/remove are RE-WIRING (operatorStack.ts).
-//       constraints(CHOP): an edge-LESS set on one target — constraintStackEntries,
-//                         and add/move/remove are `target` + `order` field writes
-//                         (constraintStack.ts). A constraint has no data edge, so it
-//                         cannot be a sub-chain ("modifiers are; constraints aren't").
+//   - ENUMERATION and the OP-BUILDERS were genuinely different → NOT shared. When this was
+//       written, geometry (SOP) was an edge-wired sub-chain whose add/move/remove re-wired
+//       (operatorStack.ts), and constraints (CHOP) an edge-less set on one target whose
+//       add/move/remove wrote `target` + `order` fields (constraintStack.ts). Constraints
+//       became wires too (#1811), and both now draw on the stack panel (#1818, below).
 //   Each caller passes its own entries + its own handlers. DRY where the domain
 //   actually repeats; separate where it doesn't.
 //

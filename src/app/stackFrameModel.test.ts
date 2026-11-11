@@ -4,13 +4,16 @@
 
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { __resetRegistryForTests, applyOp } from '../core/dag';
+import { __resetRegistryForTests } from '../core/dag';
 import type { DagState } from '../core/dag/state';
 import type { Op } from '../core/dag/types';
 import { buildDefaultDagState } from '../core/project/default';
 import { buildNativeGltfImportOps } from '../core/import/nativeGltfImport';
 import { registerAllNodes } from '../nodes/registerAll';
-import { attachStepOps } from '../core/dag/chainEdit';
+// #1818 — ops applied as a commit applies them, so a new constraint is wired onto its object's
+// chain, where the Constraints card (and so the frame's count) reads it.
+import { applyOp } from '../test-utils/committedApplyOp';
+import { stackOf } from './stackTree';
 import { buildAddConstraintOps } from './constraintStack';
 import { buildAddMaterialOpOps, buildAddModifierOps, resolveStackBase } from './operatorStack';
 import { addLayerPlan } from '../timeline/animLayersModel';
@@ -88,13 +91,24 @@ describe('stackFrameOf', () => {
     ]);
   });
 
-  it('a constraint that is both edge-less and wired into the lane counts once', () => {
-    const { state, box, constraint } = dressedBox();
-    const ops = attachStepOps(state, box, constraint);
-    if (!ops) throw new Error('the box has no chain to attach to');
-    const wired = apply(state, ops);
-    expect(stackFrameOf(wired, box)?.stacks.find((s) => s.kind === 'constraints')?.count).toBe(1);
-    expect(stackFrameOf(wired, constraint)?.member).toBe('constraints');
+  it('counts the rows the cards draw: the Set Material on the shared lane is not a modifier', () => {
+    const { state, box, base } = dressedBox();
+    const withMaterial = apply(state, buildAddMaterialOpOps(state, base, 'SetMaterialOp')!.ops);
+    // The data lane holds both cards' operators and the box itself; the counts split it as the
+    // Modifiers and Material cards do, and the constraints lane's own-world start is not a row.
+    const top = stackOf(withMaterial, { node: box, socket: 'out' })[0];
+    if (top?.kind !== 'node') throw new Error('the box draws no tree');
+    const types = (socket: string) =>
+      top.groups
+        .filter((g) => g.socket === socket)
+        .flatMap((g) => g.rows)
+        .map((r) => withMaterial.nodes[r.nodeId]?.type);
+    expect(types('data')).toEqual(['ArrayModifier', 'ArrayModifier', 'SetMaterialOp', 'BoxData']);
+    expect(types('constraints')).toEqual(['TrackTo', 'OwnWorld']);
+    const view = stackFrameOf(withMaterial, box)!;
+    expect(view.stacks.find((s) => s.kind === 'constraints')?.members).toEqual([
+      top.groups.find((g) => g.socket === 'constraints')!.rows[0].nodeId,
+    ]);
   });
 
   it('a selected row names its stack and keeps the frame on its object', async () => {

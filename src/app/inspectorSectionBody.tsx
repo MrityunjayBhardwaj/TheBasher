@@ -200,7 +200,7 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
       // raw row in the unrouted bucket beside the selector that renders it.
       omitRowKeys: ['slotIndex'],
     },
-    // #394 S3d — the material operator stack, the fourth OperatorStackRows caller.
+    // #394 S3d — the material operator stack, drawn as the Material card since #1818.
     //
     // `whenDeclared` rather than a possession test, and the reason is a limit of this
     // table rather than a looser rule: "is this node a DATA-LANE SOURCE?" is answered by

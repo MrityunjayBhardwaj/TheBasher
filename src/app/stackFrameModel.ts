@@ -12,27 +12,24 @@
 //
 // A stack applies when its panel would draw something: modifiers and materials need a data lane
 // (`resolveDataKind`, the question their panels ask) whose kind can ever take them (not a camera
-// or a light: `dataSectionCapability` says "never"), constraints any Object. Counts are read the
-// way each panel lists its rows; a constraint on both constraint lists counts once.
+// or a light: `dataSectionCapability` says "never"), constraints any Object. Counts are read off
+// the same tree the one stack panel draws (`stackOf`, #1818): the rows of the object's `data` lane
+// that the Modifiers or the Material card shows, and the steps of its `constraints` lane.
 //
 // No stack presets exist anywhere yet, so the frame has no presets bar: a bar with nothing to
 // offer would be a dead control.
 //
-// REF: issue #1957; design board 14d; src/app/operatorStack.ts; src/app/constraintStack.ts;
-//      src/app/stackTree.ts; src/timeline/animLayersModel.ts.
+// REF: issue #1957; design board 14d; issue #1818; src/app/stackTree.ts; src/app/DataStackCards.tsx;
+//      src/app/StackPanel.tsx; src/timeline/animLayersModel.ts.
 
 import { getNodeType } from '../core/dag/registry';
 import type { SectionId } from './inspectorSections';
 import type { DagState } from '../core/dag/state';
 import { animLayersView } from '../timeline/animLayersModel';
-import { constraintStackEntries } from './constraintStack';
 import { dataSectionCapability, type ObjectDataKind } from './dataSectionCapability';
-import {
-  enumerateMaterialStack,
-  enumerateModifierStack,
-  resolveStackBase,
-  resolveStackObject,
-} from './operatorStack';
+import type { Node } from '../core/dag/types';
+import { isMaterialLaneOperator, isModifierNode } from './operatorChain';
+import { resolveStackBase, resolveStackObject } from './operatorStack';
 import { stackObjectOf } from './stackPanelModel';
 import { stackOf } from './stackTree';
 
@@ -85,20 +82,36 @@ function objectOf(state: DagState, selectedId: string): string | null {
 }
 
 /**
- * The constraints stack, counted once per constraint. Constraints come two ways today: edge-less
- * ones (`target` + order, the classic stack) and steps wired into the object's constraints lane
- * (#1817), and one constraint is often both. The lane starts from the object's own world (an
- * `OwnWorld` node), which is where the chain begins, not a row of it.
+ * The rows the stack panel draws on one lane of `object` (#1818): the groups on `socket` under the
+ * object's own row, each node counted once, keeping those `only` passes. It is the read the panel
+ * draws from, with the filter the card on that lane applies, so a count is what the card shows.
+ */
+function laneMembers(
+  state: DagState,
+  object: string,
+  socket: string,
+  only: (node: Node) => boolean,
+): string[] {
+  const top = stackOf(state, { node: object, socket: 'out' })[0];
+  if (top?.kind !== 'node') return [];
+  const ids = top.groups
+    .filter((g) => g.socket === socket)
+    .flatMap((g) => g.rows)
+    .map((row) => row.nodeId)
+    .filter((id) => {
+      const node = state.nodes[id];
+      return node !== undefined && only(node);
+    });
+  return [...new Set(ids)];
+}
+
+/**
+ * The constraints stack: the steps wired into the object's constraints lane (#1817, #1812). The
+ * lane starts from the object's own world (an `OwnWorld` node), which is where the chain begins,
+ * not a row of it.
  */
 function constraintSummary(state: DagState, object: string): StackSummary {
-  const edgeless = constraintStackEntries(state, object).map((e) => e.nodeId);
-  const top = stackOf(state, { node: object, socket: 'out' })[0];
-  const lane = top?.kind === 'node' ? top.groups.filter((g) => g.socket === 'constraints') : [];
-  const wired = lane
-    .flatMap((g) => g.rows)
-    .filter((row) => row.kind === 'node' && row.nodeType !== 'OwnWorld')
-    .map((row) => row.nodeId);
-  const members = [...new Set([...edgeless, ...wired])];
+  const members = laneMembers(state, object, 'constraints', (n) => n.type !== 'OwnWorld');
   return { kind: 'constraints', count: members.length, members, available: true };
 }
 
@@ -119,10 +132,9 @@ export function stackFrameOf(
   const never = (section: 'modifier' | 'material') =>
     kind !== null && dataSectionCapability(kind, section).state === 'never';
   const offered = (section: 'modifier' | 'material') => kind !== null && !never(section);
-  const ids = (entries: readonly { nodeId: string }[]) => entries.map((e) => e.nodeId);
   const stacks: StackSummary[] = [];
   if (offered('modifier')) {
-    const modifiers = ids(enumerateModifierStack(state, base));
+    const modifiers = laneMembers(state, object, 'data', isModifierNode);
     stacks.push({
       kind: 'modifiers',
       count: modifiers.length,
@@ -138,7 +150,7 @@ export function stackFrameOf(
   }
   stacks.push(constraintSummary(state, object));
   if (offered('material')) {
-    const materials = ids(enumerateMaterialStack(state, base));
+    const materials = laneMembers(state, object, 'data', isMaterialLaneOperator);
     stacks.push({
       kind: 'materials',
       count: materials.length,
@@ -209,7 +221,8 @@ export function effectiveStack(
 /**
  * The inspector sections that draw each stack (#1959): the frame draws these sections' bodies
  * inside itself, and the inspector stops drawing them as separate cards. The constraints stack is
- * two sections today (the classic edge-less list, and the stack panel on the object's lane).
+ * two sections: the stack panel on the object's lane ('stack'), and a selected step's own influence
+ * row ('constraint'; its list went to the panel, #1818).
  */
 export const FRAME_SECTIONS: Record<StackKind, readonly SectionId[]> = {
   modifiers: ['modifier'],

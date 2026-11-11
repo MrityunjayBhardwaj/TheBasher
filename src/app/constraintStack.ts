@@ -4,25 +4,25 @@
 //
 //   operatorStack (SOP) : a stack is a wired sub-chain. add/move/remove = RE-WIRING.
 //   constraintStack(CHOP): the same now, on the object's chain (#1811): add names the object and a
-//                          commit wires it in (`chainFollowUpOps`), move and remove edit the wires
+//                          commit wires it in (`chainFollowUpOps`), and remove edits the wires
 //                          (`chainEdit.ts`). `order` says where a new one joins.
 //
-// Enumeration is NOT duplicated here: it comes from `constraintStackForTarget`
-// (nodeConstraints.ts) — the SAME scan + sort the resolvers fold — asked for its
-// muted members too. That is deliberate: if the panel enumerated separately it could
-// drift from the resolver, and the rows would stop matching what actually renders.
+// What is left here is adding and removing, which the agent, the camera and the boot hooks call.
+// The Constraints card draws its rows from the wires (`stackTree.ts`) and moves and mutes through
+// the panel's edits (`stackEdit.ts`), so the old row list and its move and mute builders went
+// with the old panel (#1818).
 //
 // Every mutation is a pure Op[] (dispatchAtomic at the call site → save/undo/animate
 // for free, V1), mirroring operatorStack/studioProfiles.
 //
-// REF: src/app/nodeConstraints.ts (the shared enumeration + the fold);
-//      src/app/StackPanel.tsx (`ConstraintStackCard`) (the panel); src/app/operatorStack.ts (the
-//      SOP twin); docs/RELATIONAL-OPERATORS-DESIGN.md §8.
+// REF: src/app/nodeConstraints.ts (the stack scan); src/app/StackPanel.tsx (the panel);
+//      src/app/stackEdit.ts (its edits); src/app/operatorStack.ts (the SOP twin);
+//      docs/RELATIONAL-OPERATORS-DESIGN.md §8.
 
 import { createEvaluatorCache, type EvaluatorCache } from '../core/dag/evaluator';
 import type { DagState } from '../core/dag/state';
 import type { Op } from '../core/dag/types';
-import { moveStepOps, removeStepOps } from '../core/dag/chainEdit';
+import { removeStepOps } from '../core/dag/chainEdit';
 import { getNodeType } from '../core/dag/registry';
 import type { ParamOption } from '../nodes/paramWidget';
 import {
@@ -30,7 +30,6 @@ import {
   isRelationalPoseNode,
   nextConstraintOrder,
 } from './nodeConstraints';
-import type { StackRowEntry } from './OperatorStackRows';
 import { AIMABLE_LIGHT_KINDS, lightAimOps } from './lightAim';
 import { lightKindOf } from './lightNode';
 import { linkIntoActiveCollection } from './collections';
@@ -152,18 +151,6 @@ export function characterPartOptions(state: DagState, constraintId: string): Par
   return characterNodeNames(state, aimNode).map((name) => ({ value: name, label: name }));
 }
 
-export function constraintStackEntries(state: DagState, targetId: string): StackRowEntry[] {
-  // #339 — the TYPE-AGNOSTIC scan: an object has ONE constraint stack, and the panel is
-  // its view. Reading a single band's view here would render a stack that silently omits
-  // every member of the other one — a Follow-Path a director could neither see, reorder,
-  // bypass nor remove, while it moved the object.
-  return relationalPoseStackForTarget(state.nodes, targetId, true).map((m) => ({
-    nodeId: m.nodeId,
-    muted: m.muted,
-    label: nodeDisplayName(state.nodes, m.nodeId),
-  }));
-}
-
 /** Add a constraint to the TOP of `targetId`'s stack: a new edge-less node carrying the
  *  `target` + an `order` above every current member. No wiring — that is the whole
  *  point of the species. Returns null if the target is unknown. */
@@ -206,58 +193,6 @@ export function buildAddConstraintOps(
     ],
     constraintId,
   };
-}
-
-/** Bypass / un-bypass a constraint. (`mute` — the constraint's param name; a geometry
- *  modifier spells the same idea `muted`. The shared row component takes a normalized
- *  boolean, and each builder writes its own field.) */
-export function buildToggleConstraintMuteOp(state: DagState, constraintId: string): Op | null {
-  const node = state.nodes[constraintId];
-  if (!node || !isRelationalPoseNode(node)) return null;
-  const muted = (node.params as { mute?: unknown }).mute === true;
-  return { type: 'setParam', nodeId: constraintId, paramPath: 'mute', value: !muted };
-}
-
-/**
- * Move a constraint one slot up (later) or down (earlier) in its target's stack.
- * A SWAP of the two members' `order` values — the edge-less analogue of the geometry
- * stack's re-wire. Written as two setParams so it is one undo entry and the resulting
- * orders stay a clean permutation (no drift from repeated moves).
- *
- * Uses the stack INCLUDING muted members, so a bypassed row reorders like any other —
- * what you see in the panel is what moves.
- */
-export function buildMoveConstraintOps(
-  state: DagState,
-  constraintId: string,
-  dir: 'up' | 'down',
-): Op[] | null {
-  const node = state.nodes[constraintId];
-  if (!node || !isRelationalPoseNode(node)) return null;
-  const targetId = (node.params as { target?: unknown }).target;
-  if (typeof targetId !== 'string' || !targetId) return null;
-
-  // #339 — the type-agnostic scan, for the same reason the panel uses it: the rows the
-  // user is reordering are the WHOLE stack. Moving against a single band's view would
-  // compute the neighbour from a different list than the one on screen.
-  const stack = relationalPoseStackForTarget(state.nodes, targetId, true);
-  const i = stack.findIndex((m) => m.nodeId === constraintId);
-  if (i < 0) return null;
-  const j = dir === 'up' ? i + 1 : i - 1;
-  if (j < 0 || j >= stack.length) return null; // already at the end — the UI disables this
-
-  const a = stack[i];
-  const b = stack[j];
-  // Equal orders (every pre-stack project) would make a swap a no-op — assign the
-  // NEIGHBOUR'S INDEX-derived slot instead so the move is always observable.
-  const aOrder = a.order === b.order ? j : b.order;
-  const bOrder = a.order === b.order ? i : a.order;
-  return [
-    { type: 'setParam', nodeId: a.nodeId, paramPath: 'order', value: aOrder },
-    { type: 'setParam', nodeId: b.nodeId, paramPath: 'order', value: bOrder },
-    // #1812 — and the chain's wires, when the stack is on one.
-    ...(moveStepOps(state, targetId, constraintId, j) ?? []),
-  ];
 }
 
 /** Remove a constraint. */
