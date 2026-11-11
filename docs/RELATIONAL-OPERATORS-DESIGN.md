@@ -1,6 +1,11 @@
 # Relational Operators (CHOP) — Design
 
 > Status: **DESIGN / Phase 0 — no product code.** Branch context: `main`.
+>
+> **Superseded in part (#1812, #1811):** the constraint stack is now a wired chain of steps ending
+> at its object, ordered by its wires. The `order` field this design chose (§0, §4) is gone (format
+> v31): a new step joins on top unless whoever adds it wires it lower, and a move only rewires. The
+> rest of this document is the record of the Phase 0 decision.
 > Captures the substrate agreed after the 2026-07-12 camera-system map + Blender
 > pro-rig gap analysis. This is the checkpoint artifact: it defines the shared
 > relational-operator stack that Track-To, Follow-Path, Copy-Location, the Ray
@@ -180,6 +185,9 @@ abstraction is the enumeration + ordering + UI over members that already carry t
 ---
 
 ## 4. Why the constraint stack is NOT a sub-chain (the central decision)
+
+> **Reversed (#1812, #1811):** a constraint takes the whole transform the one before it left, which
+> is what a wire means, so the stack became a chain and `order` was retired. Kept as the record.
 
 The Modifier stack orders members by **edges**: the chain _is_ the wire
 `base → mod1 → mod2`, and reorder = re-wiring (`operatorStack.ts` §2.2). Constraints
