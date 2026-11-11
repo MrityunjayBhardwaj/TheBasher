@@ -1255,13 +1255,17 @@ export function registerFormatMigration(fromVersion: number, fn: FormatMigration
   formatMigrations[fromVersion] = fn;
 }
 
-export function migrateProjectFormat(raw: unknown): unknown {
+/**
+ * Step a saved project up to the current format. `upTo` stops earlier, so a test can hold an old
+ * file as it stood just before one step and check that step alone on it.
+ */
+export function migrateProjectFormat(raw: unknown, upTo = PROJECT_FORMAT_VERSION): unknown {
   let cur = raw;
   let safety = 32;
   while (safety-- > 0) {
     const obj = cur as { formatVersion?: number };
     if (typeof obj?.formatVersion !== 'number') break;
-    if (obj.formatVersion >= PROJECT_FORMAT_VERSION) break;
+    if (obj.formatVersion >= Math.min(upTo, PROJECT_FORMAT_VERSION)) break;
     const step = formatMigrations[obj.formatVersion];
     if (!step) {
       throw new Error(

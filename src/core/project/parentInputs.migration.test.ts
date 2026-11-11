@@ -1,12 +1,13 @@
 // #1824 — v27 → v28: a child names its parent. The gate: every node is drawn exactly where it was
-// drawn before the step, at every time sampled, for every example project and for fixtures covering
-// each case the step handles, and the tree has the same parent → child relations.
+// drawn before the step, at every time sampled, for fixtures covering each case the step handles,
+// and the tree has the same parent → child relations. Saved files from older formats run the same
+// gate in parentInputs.oldFiles.migration.test.ts.
 
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __resetRegistryForTests, applyOp, type DagState } from '../dag';
 import { registerAllNodes } from '../../nodes/registerAll';
 import { buildDefaultDagState } from './default';
-import { EXAMPLE_PROJECT_IDS, buildExampleProject } from './examples';
 import {
   PARENT_INPUTS_FORMAT,
   migrateChildrenToParentInputs,
@@ -118,6 +119,24 @@ function into(child: string, holder: string): Step {
       },
     };
   };
+}
+
+type Ref = { node: string; socket: string };
+/** `holder`'s `socket` set to `value`, written straight into the table as a saved file holds it. */
+function wire(holder: string, socket: string, value: Ref | Ref[]): Step {
+  return (s: DagState): DagState => {
+    const h = s.nodes[holder];
+    return {
+      ...s,
+      nodes: { ...s.nodes, [holder]: { ...h, inputs: { ...h.inputs, [socket]: value } } },
+    };
+  };
+}
+
+/** The scene's camera, lights and light rig are untouched by the step. */
+function expectSceneWiresKept(before: DagState, after: DagState) {
+  for (const socket of ['camera', 'lights', 'lightRig', 'collections'])
+    expect(after.nodes.n_scene.inputs[socket], socket).toEqual(before.nodes.n_scene.inputs[socket]);
 }
 
 describe('v27 → v28: a child names its parent (#1824)', () => {
@@ -242,8 +261,108 @@ describe('v27 → v28: a child names its parent (#1824)', () => {
     expect(migrate(once).nodes).toEqual(once.nodes);
   });
 
-  it.each(EXAMPLE_PROJECT_IDS)('example "%s" is drawn the same before and after', async (id) => {
-    const s = (await buildExampleProject(id)).state;
-    expectSameDrawing(s, migrate(s));
+  it('a group under a wrapper parent: its child joins the list that holds the wrapper', () => {
+    const s = run(buildDefaultDagState(), [
+      { type: 'addNode', nodeId: 'G', nodeType: 'Group', params: { position: [1, 0, 2] } },
+      { type: 'addNode', nodeId: 'T', nodeType: 'Transform', params: {} },
+      { type: 'addNode', nodeId: 'M', nodeType: 'MaterialOverride', params: {} },
+      wire('T', 'target', { node: 'G', socket: 'out' }),
+      wire('M', 'target', { node: 'T', socket: 'out' }),
+      into('M', 'n_scene'),
+      { type: 'addNode', nodeId: 'N', nodeType: 'Null', params: { position: [0, 1, 0] } },
+      into('N', 'G'),
+    ]);
+    const after = migrate(s);
+    expect(worldParentOf(after, 'N')).toBe('G');
+    expect(after.nodes.T.inputs.target).toEqual({ node: 'G', socket: 'out' });
+    expect(after.nodes.M.inputs.target).toEqual({ node: 'T', socket: 'out' });
+    expect(after.nodes.n_scene.inputs.children).toContainEqual({ node: 'N', socket: 'out' });
+    expect(expectSameDrawing(s, after)).toBeGreaterThan(0);
+    expectSceneWiresKept(s, after);
+  });
+
+  it('a light in a group stays in its light rig, and the scene keeps the rig', () => {
+    const s = run(buildDefaultDagState(), [
+      ...group('G', 'n_scene'),
+      into('n_light', 'G'),
+      { type: 'addNode', nodeId: 'R', nodeType: 'LightRig', params: {} },
+      wire('R', 'lights', [{ node: 'n_light', socket: 'out' }]),
+      wire('n_scene', 'lightRig', { node: 'R', socket: 'out' }),
+    ]);
+    const after = migrate(s);
+    expect(worldParentOf(after, 'n_light')).toBe('G');
+    expect(after.nodes.R.inputs.lights).toEqual([{ node: 'n_light', socket: 'out' }]);
+    expect(expectSameDrawing(s, after)).toBeGreaterThan(0);
+    expectSceneWiresKept(s, after);
+  });
+
+  it('a camera nested in a group is drawn where it was and stays the scene’s camera', () => {
+    const s = run(buildDefaultDagState(), [
+      ...group('G', 'n_scene'),
+      ...group('G2', 'G'),
+      { type: 'setParam', nodeId: 'n_camera', paramPath: 'position', value: [0, 2, 6] },
+      into('n_camera', 'G2'),
+    ]);
+    const after = migrate(s);
+    expect(worldParentOf(after, 'n_camera')).toBe('G2');
+    expect(worldParentOf(after, 'G2')).toBe('G');
+    expect(expectSameDrawing(s, after)).toBeGreaterThan(0);
+    expectSceneWiresKept(s, after);
+  });
+
+  it('a child of a group in two collections joins both, and the scene holds the same objects', () => {
+    const s = run(buildDefaultDagState(), [
+      { type: 'addNode', nodeId: 'G', nodeType: 'Group', params: { position: [1, 2, 0] } },
+      { type: 'addNode', nodeId: 'C1', nodeType: 'Collection', params: {} },
+      { type: 'addNode', nodeId: 'C2', nodeType: 'Collection', params: {} },
+      wire('C1', 'members', [{ node: 'G', socket: 'out' }]),
+      wire('C2', 'members', [{ node: 'G', socket: 'out' }]),
+      wire('n_scene', 'collections', [
+        { node: 'C1', socket: 'out' },
+        { node: 'C2', socket: 'out' },
+      ]),
+      { type: 'addNode', nodeId: 'N', nodeType: 'Null', params: { position: [0, 0, 1] } },
+      into('N', 'G'),
+    ]);
+    const after = migrate(s);
+    expect(worldParentOf(after, 'N')).toBe('G');
+    for (const c of ['C1', 'C2'])
+      expect(after.nodes[c].inputs.members, c).toEqual([
+        { node: 'G', socket: 'out' },
+        { node: 'N', socket: 'out' },
+      ]);
+    // In no list before the step that it was not drawn from, and in none it is not now.
+    expect(after.nodes.n_scene.inputs.children).not.toContainEqual({ node: 'N', socket: 'out' });
+    expect(expectSameDrawing(s, after)).toBeGreaterThan(0);
+    expectSceneWiresKept(s, after);
+  });
+});
+
+/** A file saved by the app before v28, stepped up to just before the conversion. */
+function savedAtV27(file: string): DagState {
+  const raw = JSON.parse(readFileSync(`src/core/project/__fixtures__/${file}`, 'utf8'));
+  const out = migrateProjectFormat(raw, PARENT_INPUTS_FORMAT - 1) as {
+    formatVersion: number;
+    state: DagState;
+  };
+  expect(out.formatVersion).toBe(PARENT_INPUTS_FORMAT - 1);
+  return out.state;
+}
+
+describe('v27 → v28 on files the app saved before it (#1824)', () => {
+  // How many nodes the step rewrites in each, so a file that stops exercising it is noticed. The
+  // bundled examples are built in the current format, hold no `children` wires, and so are not here.
+  it.each([
+    ['polymesh-v1-project.json', 5],
+    ['pre-ns1-project.json', 0],
+    ['material-layers-v13-project.json', 0],
+  ])('%s is drawn the same before and after', (file, changes) => {
+    const s = savedAtV27(file);
+    const after = migrate(s);
+    const changed = Object.keys(after.nodes).filter(
+      (id) => JSON.stringify(after.nodes[id]) !== JSON.stringify(s.nodes[id]),
+    );
+    expect(changed.length).toBe(changes);
+    expect(expectSameDrawing(s, after)).toBeGreaterThan(0);
   });
 });
