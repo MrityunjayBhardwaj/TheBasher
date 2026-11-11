@@ -89,7 +89,7 @@ describe('#353 — mutator.constrain', () => {
         type: 'addNode',
         nodeId: 'n_camera_trackto_1',
         nodeType: 'TrackTo',
-        params: { target: 'n_camera', order: 0, aimNode: 'n_box' },
+        params: { target: 'n_camera', aimNode: 'n_box' },
       },
     ]);
     const fork = propose(constrainMutator, spec, state, ops);

@@ -43,7 +43,7 @@ function camera(lookAt: [number, number, number], roll = 0): { s: DagState; aim:
       type: 'addNode',
       nodeId: 'cam_aim',
       nodeType: 'TrackTo',
-      params: { target: 'n_camera', aimPoint: lookAt, aimSpace: 'parent', roll, order: -1 },
+      params: { target: 'n_camera', aimPoint: lookAt, aimSpace: 'parent', roll },
     },
   ]);
   return { s, aim: 'cam_aim' };

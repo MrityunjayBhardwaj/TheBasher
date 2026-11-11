@@ -74,6 +74,10 @@ export const WORKFLOW_FILES_FORMAT = CAMERA_LENS_STRIP_FORMAT + 1;
  *  #1715's workflow files, so it numbers from there. */
 export const LAYER_CHAINS_FORMAT = WORKFLOW_FILES_FORMAT + 1;
 
+/** #1811 — the format version whose constraint steps carry no `order`: the wires are the order.
+ *  It landed after #1879's layer chains, so it numbers from there. */
+export const CONSTRAINT_ORDER_RETIRED_FORMAT = LAYER_CHAINS_FORMAT + 1;
+
 /** Ladder of project-format migrations keyed by source version. */
 const formatMigrations: Record<number, FormatMigration> = {
   // v1 → v2 (#199): retire the AnimationLayer wrapper graph-wide.
@@ -209,6 +213,9 @@ const formatMigrations: Record<number, FormatMigration> = {
   // reads the one behind it on `below`, the comp reads the front layer on `in`, and a layer's
   // `enabled` becomes `muted` (inverted), the stack mute that bypasses it.
   [LAYER_CHAINS_FORMAT - 1]: migrateLayerListsToChains,
+  // v32 → v33 (#1811): a Track-To or Follow Path loses its `order`. Since v29 the wires order the
+  // chain, and the field only said where a new step joined, which is now always the top.
+  [CONSTRAINT_ORDER_RETIRED_FORMAT - 1]: migrateRetireConstraintOrder,
 };
 
 // ── v1 → v2: AnimationLayer retirement (#199) ──────────────────────────────
@@ -3448,4 +3455,52 @@ export function migrateLayerListsToChains(raw: unknown): unknown {
     );
   }
   return { ...proj, state: { ...proj.state, nodes: out }, formatVersion: LAYER_CHAINS_FORMAT };
+}
+
+// ── v32 → v33: a constraint step's `order` goes (#1811) ──────────────────────────────────────────
+// From v29 a Track-To's or Follow Path's place is where it is wired on its object's chain (the v29
+// step wired every stack in the order its `order` fields gave). After that the field only said
+// where a NEW step joined, and a new step now always joins on top, as Blender adds a constraint,
+// unless whoever adds it wires it lower. So the field leaves every Track-To and Follow Path, and a
+// key or a driver on it (which moved nothing once the step was wired) goes with it. Nothing else
+// changes: the wires, and so every stack's order, are as they were.
+const ORDERED_STEP_TYPES = new Set(['TrackTo', 'FollowPath']);
+
+export function migrateRetireConstraintOrder(raw: unknown): unknown {
+  const proj = raw as { formatVersion?: number; state?: { nodes?: Record<string, RawNode> } };
+  const nodes = proj.state?.nodes;
+  if (!nodes) return { ...proj, formatVersion: CONSTRAINT_ORDER_RETIRED_FORMAT };
+  const out: Record<string, RawNode> = { ...nodes };
+  const steps = new Set<string>();
+  for (const [id, n] of Object.entries(nodes)) {
+    if (!ORDERED_STEP_TYPES.has(n?.type ?? '') || !n.params || !('order' in n.params)) continue;
+    const { order: _order, ...rest } = n.params;
+    void _order;
+    out[id] = { ...n, params: rest };
+    steps.add(id);
+  }
+  let droppedKeys = 0;
+  for (const [id, n] of Object.entries(nodes)) {
+    const q = n?.params;
+    if (q?.paramPath !== 'order' || typeof q.target !== 'string') continue;
+    if (!ORDERED_STEP_TYPES.has(nodes[q.target]?.type ?? '')) continue;
+    if (
+      !(typeof n.type === 'string' && n.type.startsWith('KeyframeChannel')) &&
+      n.type !== 'ParamDriver'
+    )
+      continue;
+    delete out[id];
+    droppedKeys++;
+  }
+  if (droppedKeys > 0) {
+    console.warn(
+      `[migrateRetireConstraintOrder] ${droppedKeys} key/driver node(s) on a constraint's ` +
+        `\`order\` removed: the wires order the chain (#1811).`,
+    );
+  }
+  return {
+    ...proj,
+    state: { ...proj.state, nodes: out },
+    formatVersion: CONSTRAINT_ORDER_RETIRED_FORMAT,
+  };
 }

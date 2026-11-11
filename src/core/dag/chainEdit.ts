@@ -306,16 +306,14 @@ export function detachStepOps(state: DagState, objectId: string, stepId: string)
   return ops;
 }
 
-const orderOf = (state: DagState, id: string): number => {
-  const order = (state.nodes[id]?.params as { order?: unknown } | undefined)?.order;
-  return typeof order === 'number' ? order : 0;
-};
-
 /**
- * What a commit owes the chains: a step that names an object and isn't on its chain joins it, at
- * the place its `order` says, and one whose object changed leaves the old chain first. So every
- * road that adds a constraint by naming its object, raw ops included, ends up wired. A step wired by
- * hand, or an object whose chain was wired into another shape, is left as it is.
+ * What a commit owes the chains: a step that names an object and isn't on its chain joins it on
+ * top, as Blender adds a constraint, and one whose object changed leaves the old chain first. So
+ * every road that adds a constraint by naming its object, raw ops included, ends up wired. A step
+ * wired by hand, or an object whose chain was wired into another shape, is left as it is: a road
+ * that wants a step lower down wires it there itself (`addStepOps` with `at`). Several new steps
+ * in one commit join in node-table order, each on top of the one before (#1811: there is no
+ * `order` field to say otherwise).
  */
 export function chainFollowUpOps(prev: DagState, next: DagState): Op[] {
   const ops: Op[] = [];
@@ -339,9 +337,7 @@ export function chainFollowUpOps(prev: DagState, next: DagState): Op[] {
     if (working.nodes[id].inputs.in) continue;
     const chain = readChain(working, target);
     if (!chain) continue;
-    const order = orderOf(working, id);
-    const at = chain.steps.filter((s) => orderOf(working, s.id) <= order).length;
-    const on = attachStepOps(working, target, id, at);
+    const on = attachStepOps(working, target, id);
     if (on) applyAll(on);
   }
   return ops;

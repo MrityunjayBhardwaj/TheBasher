@@ -87,7 +87,7 @@ async function scene(page: import('@playwright/test').Page, follow: boolean) {
             type: 'addNode',
             nodeId: 'n_box_fp',
             nodeType: 'FollowPath',
-            params: { target: 'n_box', curve: 'n_path', evalTime: 0.5, offset: 0, order: 0 },
+            params: { target: 'n_box', curve: 'n_path', evalTime: 0.5, offset: 0 },
           },
         );
       }

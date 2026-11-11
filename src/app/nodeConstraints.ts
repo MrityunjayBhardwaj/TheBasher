@@ -61,8 +61,6 @@ export interface ActiveConstraint {
   /** The constraint node itself — the panel needs to know which node a row
    *  edits/mutes/removes. */
   readonly nodeId: string;
-  /** Its position in the stack (already applied by the sort; carried for the UI). */
-  readonly order: number;
   /** Bypassed. Members are ACTIVE-only by default (a muted constraint contributes
    *  nothing to the fold); the authoring panel asks for muted ones too, so it can
    *  render a bypassed row and let the user re-enable it. */
@@ -89,14 +87,13 @@ export function isRelationalPoseNode(node: NodeLike | undefined): boolean {
 export interface PoseStackMember {
   readonly nodeId: string;
   readonly type: string;
-  readonly order: number;
   readonly muted: boolean;
   readonly params: Record<string, unknown>;
 }
 
 /**
  * THE ONE SCAN — every relational pose operator targeting `nodeId`, muted-filtered and
- * sorted bottom → top by `order`. Type-AGNOSTIC: it selects members and orders them, and
+ * sorted bottom → top by where it is wired on the chain (#1811). Type-AGNOSTIC: it selects members and orders them, and
  * says nothing about what any of them writes.
  *
  * WHY THIS EXISTS (#339, and it is the whole shape of the slice): until Follow-Path there
@@ -166,16 +163,14 @@ function poseStackIndex(
     const member: PoseStackMember = {
       nodeId: id,
       type: node.type,
-      order: typeof p.order === 'number' ? p.order : 0,
       muted: p.mute === true,
       params: p,
     };
     if (list) list.push(member);
     else index.set(target, [member]);
   }
-  // Stable → equal `order` keeps node-table order (the pre-stack first-wins order).
-  for (const list of index.values()) list.sort((a, b) => a.order - b.order);
-  // #1813 — on a chain, the wires are the order. A step not on it, which draws nothing, sorts last.
+  // #1813, #1811 — the wires are the order, and nothing else is. A step not on its object's chain
+  // draws nothing and sorts last, in node-table order (the sort is stable).
   for (const [target, list] of index) {
     const steps = readChain({ nodes } as unknown as DagState, target)?.steps;
     if (!steps?.length) continue;
@@ -204,17 +199,12 @@ export function relationalPoseStackForTarget(
 
 /**
  * The ordered constraint STACK for `nodeId` — every ACTIVE (non-muted) relational
- * pose operator whose `target` is `nodeId`, sorted bottom → top by `order`.
+ * pose operator whose `target` is `nodeId`, sorted bottom → top by where it is wired.
  *
- * ORDERING (the [[V98]] decision): a constraint is EDGE-LESS, so the stack cannot be
- * a wired sub-chain like the geometry stack (`operatorStack.ts`: "modifiers are
- * [sub-chains]; constraints aren't"). It orders by the `order` FIELD instead —
- * mirroring the driver rail (`ParamDriver.order`).
- *
- * BYTE-IDENTITY PIN: `Array.prototype.sort` is stable (ES2019+), and every project
- * authored before the stack has `order === 0` on every constraint — so the sort is a
- * no-op over `Object.values` table order, and `[0]` is exactly the node the old
- * first-wins scan returned. A single-member stack therefore resolves identically.
+ * ORDERING: the constraints are steps on a wired chain ending at the object (#1812), so
+ * the order is the order of the wires (#1811). There is no `order` field any more: a new
+ * step joins on top unless whoever adds it wires it lower (`chainFollowUpOps`), and a
+ * move only rewires.
  */
 export function constraintStackForTarget(
   nodes: Readonly<Record<string, NodeLike>>,
@@ -238,7 +228,6 @@ export function constraintStackForTarget(
         up: isVec3(p.up) ? p.up : [0, 1, 0],
         roll: typeof p.roll === 'number' && Number.isFinite(p.roll) ? p.roll : 0,
         nodeId: m.nodeId,
-        order: m.order,
         muted: m.muted,
       };
     });
@@ -259,7 +248,6 @@ export interface ActiveFollowPath {
   readonly evalTime: number;
   readonly offset: number;
   readonly nodeId: string;
-  readonly order: number;
   readonly muted: boolean;
 }
 
@@ -287,7 +275,6 @@ export function followPathStackForTarget(
         evalTime: typeof p.evalTime === 'number' ? p.evalTime : 0,
         offset: typeof p.offset === 'number' ? p.offset : 0,
         nodeId: m.nodeId,
-        order: m.order,
         muted: m.muted,
       };
     });
@@ -420,33 +407,6 @@ export function transformControllerOf(
     return top ? { nodeId: top.id, type: 'FollowPath', locks: false } : null;
   }
   return null;
-}
-
-/**
- * The `order` a NEW constraint on `nodeId` should take: one above the current top (#317).
- * The pose twin of `nextDriverOrder` (paramDrivers.ts) — the two halves of the species get
- * the same rule, so "newest lands on top" holds whether you author a constraint or a driver.
- *
- * BYTE-IDENTITY: an EMPTY stack → 0, exactly the value a creation site that never set `order`
- * got from the schema default. Every site that creates a constraint on a FRESH object (a new
- * studio light, an imported profile light) therefore keeps writing 0. Only a site that
- * constrains an object which may ALREADY carry one — the camera look-at dropdown — changes
- * behaviour, and there the old hardcoded 0 was the bug: it TIED with the existing member and
- * the stable sort fell back to node-table order.
- *
- * Counts MUTED members: bypassing a constraint must not make the next one collide with it.
- *
- * #339 — counts members of EVERY band (the type-agnostic scan), not just Track-Tos. An
- * object has ONE constraint stack and one `order` space; asking only the aim band would
- * hand a new Follow-Path the slot an existing Track-To already occupies, and the tie would
- * fall back to node-table order — the exact defect that made the old hardcoded 0 a bug.
- */
-export function nextConstraintOrder(
-  nodes: Readonly<Record<string, NodeLike>>,
-  nodeId: string,
-): number {
-  const stack = relationalPoseStackForTarget(nodes, nodeId, true);
-  return stack.length === 0 ? 0 : stack[stack.length - 1].order + 1;
 }
 
 // #1813 — THE CHAIN IS THE ANSWER. An object's constraints are wired steps ending at its `constraints`

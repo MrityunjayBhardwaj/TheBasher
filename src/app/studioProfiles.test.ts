@@ -123,7 +123,7 @@ describe('studioProfiles (#208)', () => {
         type: 'addNode',
         nodeId: 'n_fp_light',
         nodeType: 'FollowPath',
-        params: { target: light!.lightId, curve: '', order: 1 },
+        params: { target: light!.lightId, curve: '' },
       },
     ]);
     expect(state.nodes['n_fp_light']).toBeDefined();

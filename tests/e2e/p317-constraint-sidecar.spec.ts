@@ -63,17 +63,18 @@ test('camera look-at dropdown reflects the WINNING constraint, not the bottom on
         to: { node: sceneId, socket: 'children' },
       });
     }
-    // TWO constraints on the camera. BOTTOM (order 0) aims at A; TOP (order 5) aims at B.
-    // Last-writer-wins ⇒ the camera actually obeys B. A bottom-reading dropdown says A.
-    for (const [id, aim, order] of [
-      ['n_ttA', 'n_aimA', 0],
-      ['n_ttB', 'n_aimB', 5],
+    // TWO constraints on the camera. BOTTOM aims at A; TOP aims at B: each joins the top of the
+    // camera's chain as it is added (#1811). Last-writer-wins ⇒ the camera actually obeys B. A
+    // bottom-reading dropdown says A.
+    for (const [id, aim] of [
+      ['n_ttA', 'n_aimA'],
+      ['n_ttB', 'n_aimB'],
     ] as const) {
       d({
         type: 'addNode',
         nodeId: id,
         nodeType: 'TrackTo',
-        params: { target: camId, aimNode: aim, aimPoint: [0, 0, 0], up: [0, 1, 0], order },
+        params: { target: camId, aimNode: aim, aimPoint: [0, 0, 0], up: [0, 1, 0] },
       });
     }
     w.__basher_selection.getState().select(camId);

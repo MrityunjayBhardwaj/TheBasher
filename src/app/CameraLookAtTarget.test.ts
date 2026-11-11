@@ -101,7 +101,8 @@ describe('bindLookAtTargetOps', () => {
     const seed = op.params.aimPoint as number[];
     [7, 1, -4 - Math.sqrt(65)].forEach((v, i) => expect(seed[i]).toBeCloseTo(v, 9));
     expect(op.params.aimSpace).toBe('world');
-    expect(op.params.order).toBe(0);
+    // #1811 — no `order`: the commit wires the new aim onto the top of the camera's chain.
+    expect('order' in op.params).toBe(false);
   });
 
   it('re-targets the existing winner rather than stacking a second constraint', () => {

@@ -116,7 +116,9 @@ import { NodeSchema, NodeIdSchema, NodeRefSchema } from '../dag/types';
 // migrations.ts `migratePresetsToWorkflowFiles` (`WORKFLOW_FILES_FORMAT`).
 // v32 (#1879): a composition's layer list is a chain of layers on the Image lane, and a layer's
 // `enabled` is `muted`. See migrations.ts `migrateLayerListsToChains` (`LAYER_CHAINS_FORMAT`).
-export const PROJECT_FORMAT_VERSION = 32;
+// v33 (#1811): a Track-To or Follow Path loses its `order`; the wires order the chain. See
+// migrations.ts `migrateRetireConstraintOrder` (`CONSTRAINT_ORDER_RETIRED_FORMAT`).
+export const PROJECT_FORMAT_VERSION = 33;
 
 export const ProjectSchema = z.object({
   formatVersion: z.literal(PROJECT_FORMAT_VERSION),

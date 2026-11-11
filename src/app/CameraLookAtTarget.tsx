@@ -12,13 +12,13 @@
 // (#317). It reads, edits, and clears exactly ONE member: the WINNER — the top of the
 // stack, which is the member the aim band's last-writer-wins fold actually obeys and the
 // viewport renders (`activeConstraintForTarget`, the same enumeration the resolvers and
-// the Constraints panel use). New aims land on top via the shared `nextConstraintOrder`.
+// the Constraints panel use). A new aim joins the top of the camera's chain, as every new step does.
 // A camera may legitimately carry several constraints now that the Constraints panel
 // (#312) exists; managing the rest of the stack is that panel's job, not this dropdown's —
 // which is also why a MUTED member is left strictly alone here.
 //
-// REF: src/app/nodeConstraints.ts (activeConstraintForTarget / nextConstraintOrder /
-//      resolveTrackToTarget),
+// REF: src/app/nodeConstraints.ts (activeConstraintForTarget / resolveTrackToTarget),
+//      src/core/dag/chainEdit.ts (`chainFollowUpOps`, where a new step joins),
 //      src/app/activeCamera.ts (lookAt derivation), issue #204 / vyapti V60.
 
 import { useMemo } from 'react';
@@ -26,11 +26,7 @@ import { useDagStore } from '../core/dag/store';
 import type { DagState } from '../core/dag/state';
 import { buildRemoveConstraintOps } from './constraintStack';
 import type { Op } from '../core/dag/types';
-import {
-  activeConstraintForTarget,
-  isRelationalPoseNode,
-  nextConstraintOrder,
-} from './nodeConstraints';
+import { activeConstraintForTarget, isRelationalPoseNode } from './nodeConstraints';
 import { resolveCameraPoseAt } from './activeCamera';
 import { filmSecondsOf } from './subjectClock';
 import { resolveEvaluatedTransform } from './resolveEvaluatedTransform';
@@ -196,15 +192,8 @@ export function bindLookAtTargetOps(
           aimSpace: 'world',
           up: [0, 1, 0],
           mute: false,
-          // #317 — land it on TOP of whatever the camera already carries. The hardcoded
-          // 0 this replaces TIED with an existing constraint, and the stable sort then
-          // fell back to node-table order — so which one aimed the camera was arbitrary.
-          // An unconstrained camera (the common case) still gets 0: byte-identical.
-          // Same subject as `target` above — the order is relative to the constraints
-          // ALREADY on this camera, and those are enumerated against the Object. Asked
-          // about the lens half it always answers 0, which re-introduces the exact TIE
-          // #317 removed the moment a split camera carries a second constraint.
-          order: nextConstraintOrder(nodes, poseNodeId),
+          // #317, #1811 — it lands on TOP of whatever the camera already carries: the commit
+          // wires a new step onto the top of the chain of the object `target` names.
         },
       },
     ],

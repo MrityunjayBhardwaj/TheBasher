@@ -418,7 +418,7 @@ describe('a constraint above the child is kept like any parent, as Blender keeps
     type: 'addNode',
     nodeId: `tt_${target}`,
     nodeType: 'TrackTo',
-    params: { target, aimNode: 'n_light', order: 0, mute },
+    params: { target, aimNode: 'n_light', mute },
   });
   const follow = (target: string): Op[] => [
     {

@@ -20,7 +20,6 @@
 import * as THREE from 'three';
 import type { DagState } from '../core/dag/state';
 import type { Op } from '../core/dag/types';
-import { nextConstraintOrder } from './nodeConstraints';
 import { lightKindOf } from './lightNode';
 import { freshObjectName, takenObjectNames } from './objectNames';
 import { parentIdsOf } from './sceneHierarchy';
@@ -136,7 +135,6 @@ export function lightAimOps(
         aimPoint: [...opts.at],
         up: [0, 1, 0],
         mute: false,
-        order: nextConstraintOrder(state.nodes, lightId),
       },
     },
   ];

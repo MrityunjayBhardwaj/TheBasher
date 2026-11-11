@@ -8,6 +8,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { applyOp } from '../test-utils/committedApplyOp';
+import { applyOps } from '../core/dag/ops';
+import { addStepOps } from '../core/dag/chainEdit';
 import type { DagState } from '../core/dag/state';
 import type { Op } from '../core/dag/types';
 import { buildDefaultDagState } from '../core/project/default';
@@ -89,61 +91,50 @@ describe('nodeConstraints — enumeration', () => {
     expect(constraintTargetSet(state.nodes)).toEqual(new Set([BOX_ID, 'n_light']));
   });
 
-  // #311 T1 — a PRE-STACK project (authored with no `order`, exactly as
-  // buildPointTrackTo does) must deserialize to order 0, so it is a single-member
-  // stack in node-table order == the old first-wins scan. No migration needed: the
-  // zod `.default(0)` fills it at addNode. This is the serialize byte-identity pin.
-  it('an order-less TrackTo (pre-stack project) defaults to order 0', () => {
+  // #1811 — a Track-To has no `order`: its place in the stack is where it is wired.
+  it('a Track-To carries no order; its place is its wire', () => {
     const state = buildPointTrackTo([0, 0, 0], [1, 0, 0]);
-    expect((state.nodes[TT_ID].params as { order?: unknown }).order).toBe(0);
+    expect('order' in (state.nodes[TT_ID].params as object)).toBe(false);
+    expect(state.nodes[TT_ID].inputs.in).toBeDefined();
   });
 });
 
-// #311 T2 — the ordered stack. The byte-identity claim under test: with every
-// constraint at order 0 (every pre-stack project), the stable sort is a no-op over
-// node-table order, so `[0]` is the node the old first-wins scan returned.
+// #311 T2 — the ordered stack: bottom → top up the object's chain (#1811, the wires are the order).
 describe('nodeConstraints — the ordered constraint stack (#311)', () => {
-  /** Add a 2nd/3rd Track-To on BOX_ID with an explicit order. */
-  function addTrackTo(state: DagState, id: string, aimPoint: Vec3, order: number): DagState {
+  /** Add a 2nd/3rd Track-To on BOX_ID: on top, as a commit wires it, or wired in at `at`. */
+  function addTrackTo(state: DagState, id: string, aimPoint: Vec3, at?: number): DagState {
+    const params = { name: id, aimNode: '', aimPoint, up: [0, 1, 0], mute: false };
+    if (at !== undefined)
+      return applyOps(state, addStepOps(state, BOX_ID, id, 'TrackTo', params, at)!).next;
     return applyOp(state, {
       type: 'addNode',
       nodeId: id,
       nodeType: 'TrackTo',
-      params: {
-        name: id,
-        target: BOX_ID,
-        aimNode: '',
-        aimPoint,
-        up: [0, 1, 0],
-        mute: false,
-        order,
-      },
+      params: { ...params, target: BOX_ID },
     } as Op).next;
   }
 
-  it('stacks every active constraint on the target, sorted bottom → top by order', () => {
-    let state = buildPointTrackTo([0, 0, 0], [1, 0, 0]); // TT_ID, order 0
-    state = addTrackTo(state, 'n_tt_b', [0, 0, 1], -5); // sorts BELOW the default
-    state = addTrackTo(state, 'n_tt_c', [0, 1, 0], 10); // sorts ABOVE it
+  it('stacks every active constraint on the target, bottom → top as it is wired', () => {
+    let state = buildPointTrackTo([0, 0, 0], [1, 0, 0]); // TT_ID
+    state = addTrackTo(state, 'n_tt_b', [0, 0, 1], 0); // wired in BELOW it
+    state = addTrackTo(state, 'n_tt_c', [0, 1, 0]); // joins on top
 
     const stack = constraintStackForTarget(state.nodes, BOX_ID);
     expect(stack.map((m) => m.nodeId)).toEqual(['n_tt_b', TT_ID, 'n_tt_c']);
-    expect(stack.map((m) => m.order)).toEqual([-5, 0, 10]);
   });
 
-  it('[0] equals the old first-wins scan when every order is 0 (the identity pin)', () => {
+  it('a constraint added later joins on top, so [0] is still the first one', () => {
     let state = buildPointTrackTo([0, 0, 0], [1, 0, 0]);
-    state = addTrackTo(state, 'n_tt_b', [0, 0, 1], 0); // SAME order → stable → table order
+    state = addTrackTo(state, 'n_tt_b', [0, 0, 1]);
     const stack = constraintStackForTarget(state.nodes, BOX_ID);
     expect(stack).toHaveLength(2);
-    // Stable sort keeps the first-declared node first — exactly first-wins.
     expect(stack[0].nodeId).toBe(TT_ID);
     expect(trackToForTarget(state.nodes, BOX_ID)?.nodeId).toBe(TT_ID);
   });
 
   it('excludes muted members and other targets; an unbound TrackTo is inert', () => {
     let state = buildPointTrackTo([0, 0, 0], [1, 0, 0]);
-    state = addTrackTo(state, 'n_tt_muted', [0, 0, 1], 1);
+    state = addTrackTo(state, 'n_tt_muted', [0, 0, 1]);
     state = applyOp(state, {
       type: 'setParam',
       nodeId: 'n_tt_muted',
@@ -183,9 +174,9 @@ describe('nodeConstraints — the ordered constraint stack (#311)', () => {
     );
   });
 
-  it('two members compose — the higher-order member wins the rotation band', () => {
-    let state = buildPointTrackTo([0, 0, 0], [5, 0, 0]); // order 0 → aims at +X
-    state = addTrackTo(state, 'n_tt_top', [0, 0, -5], 10); // order 10 → aims at -Z
+  it('two members compose — the member on top wins the rotation band', () => {
+    let state = buildPointTrackTo([0, 0, 0], [5, 0, 0]); // aims at +X
+    state = addTrackTo(state, 'n_tt_top', [0, 0, -5]); // on top → aims at -Z
 
     // Pre-#311 this 2nd constraint was silently DROPPED (first-wins) and the box kept
     // aiming at +X. Now the top of the stack owns the band.
@@ -200,7 +191,7 @@ describe('nodeConstraints — the ordered constraint stack (#311)', () => {
   it('a degenerate top member contributes nothing — the member below still aims', () => {
     let state = buildPointTrackTo([0, 0, 0], [5, 0, 0]);
     // Aim point == the object's own world position → zero distance → undefined aim.
-    state = addTrackTo(state, 'n_tt_degen', [0, 0, 0], 10);
+    state = addTrackTo(state, 'n_tt_degen', [0, 0, 0]);
     expect(resolveConstraintRotation(state, BOX_ID, ctxAt(0))).toEqual(
       resolveTrackTo([0, 0, 0], [5, 0, 0]),
     );

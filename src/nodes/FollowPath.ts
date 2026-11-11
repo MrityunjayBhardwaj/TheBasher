@@ -69,8 +69,6 @@ export const FollowPathParams = z.object({
   offset: z.number().default(0),
   /** Bypass — a muted constraint contributes nothing (the constraint stack). */
   mute: z.boolean().default(false),
-  /** Where a new step joins its object's chain. Once it is on the chain, the wires are the order. */
-  order: z.number().default(0),
 });
 export type FollowPathParams = z.infer<typeof FollowPathParams>;
 
@@ -139,7 +137,6 @@ export const FollowPathNode: NodeDefinition<FollowPathParams, FollowPathConstrai
       evalTime: params.evalTime,
       offset: params.offset,
       mute: params.mute,
-      order: params.order,
     };
   },
 };

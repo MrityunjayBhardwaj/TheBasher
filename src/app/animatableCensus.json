@@ -346,11 +346,6 @@
         "kind": "number",
         "reach": null,
         "driver": null
-      },
-      "order": {
-        "kind": "number",
-        "reach": null,
-        "driver": null
       }
     },
     "Group": {
@@ -2005,11 +2000,6 @@
         "kind": "vec3",
         "reach": "scene",
         "driver": "scene"
-      },
-      "order": {
-        "kind": "number",
-        "reach": null,
-        "driver": null
       },
       "roll": {
         "kind": "number",

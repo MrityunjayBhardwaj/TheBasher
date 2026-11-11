@@ -29,8 +29,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/**
+ * Applies `ops`, keeping a step's `order` as a v28 file held it. Today's schema has no such field
+ * (#1811) and refuses it, so it is written onto the node after the op, as loading the file would
+ * leave it, for the conversion to read.
+ */
 const run = (s: DagState, ops: object[]) => {
-  for (const o of ops) s = applyOp(s, o as never).next;
+  for (const o of ops) {
+    const { order, ...params } = ((o as { params?: object }).params ?? {}) as { order?: number };
+    if (order === undefined) {
+      s = applyOp(s, o as never).next;
+      continue;
+    }
+    s = applyOp(s, { ...o, params } as never).next;
+    const id = (o as { nodeId: string }).nodeId;
+    s = {
+      ...s,
+      nodes: {
+        ...s.nodes,
+        [id]: { ...s.nodes[id], params: { ...params, ...(s.nodes[id].params as object), order } },
+      },
+    };
+  }
   return s;
 };
 const wire = (from: string, socket: string, node: string, into: string) => ({
