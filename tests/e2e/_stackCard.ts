@@ -2,8 +2,8 @@
 //
 // A row is still `<prefix>-row-<nodeId>`, and its mute, ▲, ▼ and ✕ are still `<prefix>-mute-<id>`,
 // `-up-`, `-down-` and `-remove-`. Two things moved: the card is `<prefix>-panel`, and adding is two
-// clicks, "+ add" and then the offer, as the panel's menu reads. ▲ is now "applied earlier": the
-// cards read in apply order, first applied on top.
+// clicks, "+ add" and then the offer, as the panel's menu reads. The top row is applied last
+// (2026-11-13), so ▲ is "applied later" and ▼ "applied earlier".
 //
 // REF: src/app/StackPanel.tsx; src/app/DataStackCards.tsx.
 
@@ -47,8 +47,8 @@ export async function rowIds(card: Locator, prefix: string): Promise<string[]> {
 
 /**
  * Adds a constraint of `type` to the selected object `objectId` from its Constraints card,
- * applied last, and returns the new step's id. The card reads in apply order, so it lands at the
- * bottom: on an empty lane through the lane's "+ add", otherwise through the last row's "+".
+ * applied last, and returns the new step's id. The top row is applied last, so it lands on top: on
+ * an empty lane through the lane's "+ add", otherwise through the top row's "+".
  */
 export async function addConstraint(page: Page, objectId: string, type: string): Promise<string> {
   await openInspectorSection(page, 'stack');
@@ -57,7 +57,7 @@ export async function addConstraint(page: Page, objectId: string, type: string):
   const before = await rowIds(card, 'constraint-chain');
   const empty = page.getByTestId(`constraint-chain-empty-${objectId}-constraints`);
   if ((await empty.count()) > 0) await empty.click();
-  else await clickRowEdit(card, 'constraint-chain', 'add', before.length - 1);
+  else await clickRowEdit(card, 'constraint-chain', 'add', 0);
   await page.getByTestId(`constraint-chain-offer-${type}`).click();
   // The first constraint also brings the object's own transform onto the lane as a row, so the new
   // step is told by its type, not by how many rows were added.

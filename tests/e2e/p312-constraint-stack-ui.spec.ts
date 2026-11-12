@@ -1,10 +1,10 @@
 // #312 — the Constraints-stack inspector UI (the CHOP twin of p209-modifier-stack-ui).
 // Observes on the LIVE app that the Constraints section appears on the constrained
 // OBJECT (not only on a TrackTo node), and that every row action drives what actually
-// RENDERS: add → the aim takes; a 2nd add applied after it wins the band; ▼ (applied
+// RENDERS: add → the aim takes; a 2nd add applied after it wins the band; ▲ (applied
 // later) hands the band to the moved member; mute leaves the row LISTED (so it can be
 // re-enabled) while the other takes over; remove empties the stack. Since #1818 the stack
-// is the Constraints card, which reads in apply order, first applied on top.
+// is the Constraints card, whose top row is applied last (2026-11-13).
 //
 // The rows must describe the fold — that is the invariant this guards.
 //
@@ -80,7 +80,7 @@ test('the Constraints panel drives the stack: add / reorder / mute / remove', as
     (window as unknown as UiWindow).__basher_selection.getState().select('n_box'),
   );
   // #1818 — the stack is the Constraints card, drawn by the one stack panel. It reads in apply
-  // order (first applied on top), and the object's own transform is its first row.
+  // order, the top row applied last, and the object's own transform is its bottom row.
   await openInspectorSection(page, 'stack');
   const stack = page.getByTestId('constraint-chain-panel');
   await expect(stack).toBeVisible();
@@ -105,11 +105,11 @@ test('the Constraints panel drives the stack: add / reorder / mute / remove', as
   await expect.poll(() => aimDir(page)).toEqual([1, 0, 0]);
   console.log('[add #1]  rows=1  rendered aim=[1,0,0]  (+X)');
 
-  // --- ADD #2 after it, aim at -Z. Applied last → wins the band.
-  await clickRowEdit(stack, 'constraint-chain', 'add', 1);
+  // --- ADD #2 after it, aim at -Z. Applied last (drawn on top) → wins the band.
+  await clickRowEdit(stack, 'constraint-chain', 'add', 0);
   await page.getByTestId('constraint-chain-offer-TrackTo').click();
   await expect(rows).toHaveCount(2);
-  const id2 = await idOf(rows.nth(1));
+  const id2 = await idOf(rows.first());
   expect(id2).not.toBe(id1);
   await page.evaluate(
     (id) =>
@@ -121,11 +121,11 @@ test('the Constraints panel drives the stack: add / reorder / mute / remove', as
   await expect.poll(() => aimDir(page)).toEqual([0, 0, -1]);
   console.log('[add #2]  rows=2  rendered aim=[0,0,-1] (-Z, the one applied last wins)');
 
-  // --- REORDER: move the +X one DOWN (applied later) → it is applied last → it wins.
+  // --- REORDER: move the +X one UP (applied later) → it is applied last → it wins.
   await stack.getByTestId(`constraint-chain-row-${id1}`).hover();
-  await page.getByTestId(`constraint-chain-down-${id1}`).click();
+  await page.getByTestId(`constraint-chain-up-${id1}`).click();
   await expect.poll(() => aimDir(page)).toEqual([1, 0, 0]);
-  console.log('[reorder ▼] rendered aim=[1,0,0]  (+X applied last took the band)');
+  console.log('[reorder ▲] rendered aim=[1,0,0]  (+X applied last took the band)');
 
   // --- MUTE the +X one → the -Z one takes over.
   await page.getByTestId(`constraint-chain-mute-${id1}`).click();
