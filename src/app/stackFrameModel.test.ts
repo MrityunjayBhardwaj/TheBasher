@@ -281,6 +281,12 @@ describe('frameStackOf — which inspector sections the frame takes in', () => {
       expect(FRAME_SECTIONS[kind].length).toBeGreaterThan(0);
     }
   });
+
+  it("the constraints list is drawn first, so the frame's line sits under it (#1818, #1961)", () => {
+    // The 'constraint' section lost its list to the stack panel ('stack'); it keeps a picked step's
+    // influence and settings, which the "Pick a row" line, under the first section, points at.
+    expect(FRAME_SECTIONS.constraints).toEqual(['stack', 'constraint']);
+  });
 });
 
 describe('effectiveStack — with the stacks the inspector can draw for this selection', () => {

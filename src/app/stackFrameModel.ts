@@ -222,11 +222,13 @@ export function effectiveStack(
  * The inspector sections that draw each stack (#1959): the frame draws these sections' bodies
  * inside itself, and the inspector stops drawing them as separate cards. The constraints stack is
  * two sections: the stack panel on the object's lane ('stack'), and a selected step's own influence
- * row ('constraint'; its list went to the panel, #1818).
+ * row and settings ('constraint'; its list went to the panel, #1818). The frame draws them in this
+ * order and puts its "Pick a row" line under the first one (#1961), so the list comes first and the
+ * picked step's settings follow the line.
  */
 export const FRAME_SECTIONS: Record<StackKind, readonly SectionId[]> = {
   modifiers: ['modifier'],
-  constraints: ['constraint', 'stack'],
+  constraints: ['stack', 'constraint'],
   materials: ['material'],
 };
 
