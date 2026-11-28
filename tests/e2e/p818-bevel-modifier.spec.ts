@@ -300,7 +300,8 @@ test('#818 — the INSPECTOR routes `amount`, and typing in it reshapes the cube
   await expect.poll(() => vertsUnder(page, CUBE)).toBe(BEVELLED_VERTS);
 
   // Params live under the SELECTED row — the same gesture Array and Mirror need.
-  await page.locator(`[data-testid="modifier-row-${modifierId}"]`).click();
+  // #1818 — the row's name selects it; a row's edits show on hover, so its middle can be one.
+  await page.getByTestId(`modifier-row-${modifierId}`).getByRole('button').first().click();
   const amount = page.getByTestId(`inspector-input-${modifierId}-amount`);
   await expect(amount).toBeVisible();
   await expect(amount).toHaveValue('0.1');

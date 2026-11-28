@@ -184,7 +184,8 @@ async function addExpandedBevel(page: import('@playwright/test').Page): Promise<
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
   const row = stack.locator('[data-testid^="modifier-row-"]').first();
   const modifierId = (await row.getAttribute('data-testid'))!.replace('modifier-row-', '');
-  await row.click();
+  // #1818 — the row's name selects it; a row's edits show on hover, so its middle can be one.
+  await row.getByRole('button').first().click();
   // Assert the controls mounted rather than assuming the click landed — an absent testid and a
   // collapsed row are the same `false`, which is exactly the confusion this expand exists for.
   await expect(page.getByTestId(`inspector-enum-${modifierId}-limitMethod`)).toBeVisible();
