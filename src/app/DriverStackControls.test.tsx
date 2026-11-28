@@ -86,6 +86,54 @@ describe('DriverStackControls — a managing surface reaches the data half (#425
   it('a fused object with no driver still shows the empty state (unchanged)', () => {
     show(buildDefaultDagState(), BOX_ID);
     expect(el('driver-bands')).toBeNull();
-    expect(el('driver-stack')).not.toBeNull(); // the empty OperatorStackRows
+    expect(el('driver-empty')).not.toBeNull(); // the card says how a driver is made
+  });
+});
+
+/** Two drivers on the box's own metalness: `d_lo` applied first (order 0), `d_hi` last (order 1). */
+function boxWithTwoDrivers(): DagState {
+  const driver = (id: string, order: number): Op =>
+    ({
+      type: 'addNode',
+      nodeId: id,
+      nodeType: 'ParamDriver',
+      params: { target: BOX_DATA_ID, paramPath: 'material.metalness', blendMode: 'replace', order },
+    }) as Op;
+  return applyOps(buildDefaultDagState(), [
+    { type: 'addNode', nodeId: 'c_lo', nodeType: 'Clamp', params: { min: 0.2, max: 1 } },
+    { type: 'addNode', nodeId: 'c_hi', nodeType: 'Clamp', params: { min: 0.8, max: 1 } },
+    driver('d_lo', 0),
+    driver('d_hi', 1),
+    { type: 'connect', from: { node: 'c_lo', socket: 'out' }, to: { node: 'd_lo', socket: 'in' } },
+    { type: 'connect', from: { node: 'c_hi', socket: 'out' }, to: { node: 'd_hi', socket: 'in' } },
+  ] as Op[]).next;
+}
+
+describe('the Drivers card is the one stack panel (#1818)', () => {
+  const rowIds = () =>
+    [...container.querySelectorAll('[data-testid^="driver-row-"]')].map((e) =>
+      e.getAttribute('data-testid')!.replace('driver-row-', ''),
+    );
+
+  it('draws each param as a stack panel, last applied on top, rows named by their source', () => {
+    show(boxWithTwoDrivers(), BOX_ID);
+    expect(el('driver-panel')).not.toBeNull();
+    expect(rowIds()).toEqual(['d_hi', 'd_lo']);
+    expect(el('driver-row-d_hi')!.textContent).toContain('c_hi');
+    // The top row can't go later, the bottom one can't go earlier.
+    expect((el('driver-up-d_hi') as HTMLButtonElement).disabled).toBe(true);
+    expect((el('driver-down-d_lo') as HTMLButtonElement).disabled).toBe(true);
+    // A driver is bound on its param row: the card offers no add anywhere.
+    expect(container.querySelector('[data-testid^="driver-add-"]')).toBeNull();
+  });
+
+  it('▲ on the bottom row writes `order`, not a wire, and the row goes on top', () => {
+    show(boxWithTwoDrivers(), BOX_ID);
+    act(() => (el('driver-up-d_lo') as HTMLButtonElement).click());
+    expect(rowIds()).toEqual(['d_lo', 'd_hi']);
+    const nodes = useDagStore.getState().state.nodes;
+    expect((nodes.d_lo.params as { order: number }).order).toBe(1);
+    expect((nodes.d_hi.params as { order: number }).order).toBe(0);
+    expect(nodes.d_lo.inputs.in).toEqual({ node: 'c_lo', socket: 'out' });
   });
 });

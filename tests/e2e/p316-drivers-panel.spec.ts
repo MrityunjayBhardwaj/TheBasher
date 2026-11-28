@@ -1,4 +1,6 @@
-// p316 — the Drivers panel: the THIRD binding of the shared stack rows.
+// p316 — the Drivers panel. Since #1818 it is the one stack panel, drawing each driven param's
+// drivers from their `order` (drawn, not rewired), the top row applied last. A row's ▲ ▼ ✕ show
+// when a person points at it, so each edit hovers its row first.
 //
 // What was impossible before this: two drivers on ONE param both folded, in an order the
 // director could not see or control, and neither could be bypassed. This drives the panel
@@ -7,6 +9,7 @@
 // One stack PER BAND: the fold groups by paramPath, so a driver on `position` and one on
 // `material.metalness` never contend, and the panel must not imply they do.
 
+import type { Page } from '@playwright/test';
 import { expect, test } from './_fixtures';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
@@ -24,6 +27,12 @@ interface W {
 }
 
 const METAL = 'material.metalness';
+
+/** Clicks one of a driver row's edits, which show when a person points at the row. */
+async function rowEdit(page: Page, edit: 'up' | 'down' | 'mute' | 'remove', id: string) {
+  await page.getByTestId(`driver-row-${id}`).hover();
+  await page.getByTestId(`driver-${edit}-${id}`).click();
+}
 
 /** The read road — what the param actually resolves to after the fold. */
 async function metalness(page: import('@playwright/test').Page) {
@@ -92,6 +101,14 @@ test('the Drivers panel drives the stack: order / mute / remove', async ({ page 
   await expect(page.getByTestId('driver-band-material.roughness')).toBeVisible();
   await expect(page.getByTestId('driver-row-d_a')).toContainText('c_a');
   await expect(page.getByTestId('driver-row-d_b')).toContainText('c_b');
+  // #1818 — last applied on top: in the metalness stack d_b (order 1) is above d_a (order 0);
+  // the roughness band is a stack of its own, after it.
+  const rows = page.locator('[data-testid^="driver-row-"]');
+  const drawn = () =>
+    rows.evaluateAll((els) =>
+      els.map((e) => e.getAttribute('data-testid')!.replace('driver-row-', '')),
+    );
+  await expect.poll(drawn).toEqual(['d_b', 'd_a', 'd_r']);
 
   // TOP of the band wins.
   await expect.poll(async () => await metalness(page)).toBeCloseTo(0.8, 1);
@@ -107,11 +124,12 @@ test('the Drivers panel drives the stack: order / mute / remove', async ({ page 
   await expect(page.getByTestId(`driver-band-${METAL}`)).toBeVisible();
 
   // REORDER — lift the bottom driver above the top one. The fold winner must follow.
-  await page.getByTestId('driver-up-d_a').click();
+  await rowEdit(page, 'up', 'd_a');
+  await expect.poll(drawn).toEqual(['d_a', 'd_b', 'd_r']);
   await expect.poll(async () => await metalness(page)).toBeCloseTo(0.2, 1);
 
   // MUTE the (now) winning driver → the band falls to the one below it.
-  await page.getByTestId('driver-mute-d_a').click();
+  await rowEdit(page, 'mute', 'd_a');
   await expect.poll(async () => await metalness(page)).toBeCloseTo(0.8, 1);
   await expect(page.getByTestId('driver-mute-d_a')).toHaveAttribute('aria-pressed', 'true');
 
@@ -119,7 +137,7 @@ test('the Drivers panel drives the stack: order / mute / remove', async ({ page 
   await expect(page.getByTestId('driver-row-d_a')).toBeVisible();
 
   // UN-MUTE → it takes the band back.
-  await page.getByTestId('driver-mute-d_a').click();
+  await rowEdit(page, 'mute', 'd_a');
   await expect.poll(async () => await metalness(page)).toBeCloseTo(0.2, 1);
 
   // The other band never moved through any of this.
@@ -134,12 +152,12 @@ test('the Drivers panel drives the stack: order / mute / remove', async ({ page 
     .toBeCloseTo(0.5, 1);
 
   // REMOVE the winner → the band hands back to the survivor.
-  await page.getByTestId('driver-remove-d_a').click();
+  await rowEdit(page, 'remove', 'd_a');
   await expect(page.getByTestId('driver-row-d_a')).toHaveCount(0);
   await expect.poll(async () => await metalness(page)).toBeCloseTo(0.8, 1);
 
   // Remove the last one → the band disappears and the param falls back to its base.
-  await page.getByTestId('driver-remove-d_b').click();
+  await rowEdit(page, 'remove', 'd_b');
   await expect(page.getByTestId(`driver-band-${METAL}`)).toHaveCount(0);
   await expect.poll(async () => await metalness(page)).toBeNull();
 });

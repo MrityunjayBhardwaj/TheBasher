@@ -13,9 +13,11 @@
 //   - add, delete, move, drag into or out of a group, reorder a list's routes, mute and make
 //     unique each run one edit, and a refused edit says why on the panel.
 //
-// It grows out of `OperatorStackRows.tsx` (#312), the shared row of the four stacks today: the
-// same look and buttons, over a tree instead of a list. #1818 moved the modifier, material and
-// constraint stacks onto it (src/app/DataStackCards.tsx, `ConstraintStackCard` below).
+// It grew out of `OperatorStackRows.tsx` (#312), the shared row the four stacks had: the same look
+// and buttons, over a tree instead of a list. #1818 moved all four onto it and removed those rows:
+// the modifier and material stacks (src/app/DataStackCards.tsx), the constraint stack
+// (`ConstraintStackCard` below) and the driver stacks (src/app/DriverStackControls.tsx), which
+// have no wires and come in as a `chain` the translator reads from their `order`.
 //
 // REF: issue #1817 and the mockup on #1815; src/app/stackPanelModel.ts; src/app/stackEdit.ts.
 
@@ -24,7 +26,8 @@ import { useDagStore } from '../core/dag/store';
 import type { EvalCtx, Node, NodeRef } from '../core/dag/types';
 import { usePlayheadFor } from './animate/usePlayheadFor';
 import { useSelectionStore } from './stores/selectionStore';
-import { planStackEdit, type StackEdit, type StackPlace } from './stackEdit';
+import type { DagState } from '../core/dag/state';
+import { planStackEdit, type StackEdit, type StackEditPlan, type StackPlace } from './stackEdit';
 import {
   emptySockets,
   freshId,
@@ -70,6 +73,18 @@ export interface StackPanelProps {
    * reshape): then it shows no "+ add", rather than one whose menu is always empty.
    */
   readonly canAdd?: boolean;
+  /**
+   * A lane with no wires, read as a chain by the translator (#1818): drivers are drawn, not
+   * rewired (decided 2026-11-05). Its rows are drawn in place of the wired tree under `output`, as
+   * one flat run, and its edits are written by `plan` (field writes, not wires). No drag: a row of
+   * such a lane has no group to go into.
+   */
+  readonly chain?: {
+    readonly rows: readonly StackRow[];
+    readonly plan: (state: DagState, edit: StackEdit) => StackEditPlan;
+  };
+  /** What a row reads as, where its node's name says too little (every driver is a ParamDriver). */
+  readonly nameOf?: (state: DagState, nodeId: string) => string;
 }
 
 /** The Constraints card: the constraints lane of the selected object, or of a selected step's. */
@@ -96,11 +111,13 @@ export function StackPanel({
   shapeOffers,
   emptyLabel,
   canAdd = true,
+  chain,
+  nameOf: labelOf,
 }: StackPanelProps) {
   const state = useDagStore((s) => s.state);
   const selectedNodeId = useSelectionStore((s) => s.selectedNodeId);
   const select = useSelectionStore((s) => s.select);
-  const rows = useMemo(() => stackOf(state, output), [state, output]);
+  const rows = useMemo(() => (chain ? chain.rows : stackOf(state, output)), [chain, state, output]);
   const paths = useMemo(() => openPaths(rows), [rows]);
   // The playhead the row model reads folded values at, so a keyed/driven influence shows what
   // renders (read == render). Subscribed only while the stack's object value can move (#1731).
@@ -138,7 +155,7 @@ export function StackPanel({
 
   function run(edit: StackEdit, what: string) {
     const now = useDagStore.getState().state;
-    const plan = planStackEdit(now, output, edit);
+    const plan = chain ? chain.plan(now, edit) : planStackEdit(now, output, edit);
     if (!plan.ok) {
       setNotice(plan.reason);
       return;
@@ -146,6 +163,13 @@ export function StackPanel({
     setNotice(null);
     setMenu(null);
     if (plan.ops.length > 0) useDagStore.getState().dispatchAtomic(plan.ops, 'user', what);
+    // A deleted row that was selected leaves the selection on the stack's own node, not on a node
+    // that is gone.
+    if (edit.kind === 'delete') {
+      const gone = rows.find((r) => r.key === edit.row)?.nodeId;
+      const after = useDagStore.getState().state;
+      if (gone && selectedNodeId === gone && !after.nodes[gone]) select(output.node);
+    }
   }
 
   function openMenu(place: StackPlace, at: string) {
@@ -302,7 +326,8 @@ export function StackPanel({
 
   function renderNode(row: StackNodeRow, steps: Steps, named: string | null): ReactNode {
     const editable = named === null;
-    const view = rowView(state, row, ctx, uiEvaluatorCache);
+    const read = rowView(state, row, ctx, uiEvaluatorCache);
+    const view = labelOf ? { ...read, name: labelOf(state, row.nodeId) } : read;
     const active = row.nodeId === selectedNodeId;
     const empty = emptySockets(state, row);
     const inside = row.template ? isOpen(insideKey(row), false) : false;
@@ -312,13 +337,13 @@ export function StackPanel({
         <div
           data-testid={`${p}-row-${row.key}`}
           data-row-key={row.nodeId}
-          draggable={editable}
+          draggable={editable && !chain}
           onDragStart={(e) => {
             setDragging(row.key);
             e.dataTransfer?.setData('text/plain', row.key);
           }}
           onDragEnd={() => setDragging(null)}
-          {...(editable ? dropOn({ above: row.key }) : {})}
+          {...(editable && !chain ? dropOn({ above: row.key }) : {})}
           className={`group flex items-center gap-1 rounded border px-1 py-0.5 ${
             active ? 'border-accent bg-bg-2' : 'border-border'
           }`}
@@ -390,15 +415,19 @@ export function StackPanel({
               >
                 ▼
               </button>
-              <button
-                type="button"
-                data-testid={`${p}-add-${row.key}`}
-                className={BTN}
-                title="Add after this row (applied next)"
-                onClick={() => openMenu({ above: row.key }, addAt)}
-              >
-                +
-              </button>
+              {/* A card that can add nothing here (#1818: a camera's Modifiers, a driver list,
+                  whose drivers are bound on their param rows) shows no "+" on its rows either. */}
+              {canAdd ? (
+                <button
+                  type="button"
+                  data-testid={`${p}-add-${row.key}`}
+                  className={BTN}
+                  title="Add after this row (applied next)"
+                  onClick={() => openMenu({ above: row.key }, addAt)}
+                >
+                  +
+                </button>
+              ) : null}
               <button
                 type="button"
                 data-testid={`${p}-remove-${row.key}`}
@@ -634,7 +663,11 @@ export function StackPanel({
           {notice}
         </p>
       ) : null}
-      {rows.length === 0 ? <p className="px-1 py-0.5 text-fg/60">Nothing to show.</p> : null}
+      {rows.length === 0 ? (
+        <p data-testid={`${p}-empty`} className="px-1 py-0.5 text-fg/60">
+          {(chain && emptyLabel) || 'Nothing to show.'}
+        </p>
+      ) : null}
       {lane ? renderLane(lane) : renderRun(rows)}
     </div>
   );

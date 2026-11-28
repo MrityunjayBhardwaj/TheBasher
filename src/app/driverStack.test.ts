@@ -1,7 +1,8 @@
-// driverStack (#316) — the authoring half of the DRIVER stack: the BAND grouping the panel
-// renders, the source labels that make two rows on one band distinguishable, and the
-// mute/move/remove builders. The engine (order + mute + the shared enumeration) is #315;
-// this is the surface over it.
+// driverStack (#316) — the authoring half of the DRIVER stack: the per-param lanes the panel
+// draws (since #1818 read by the translator, `driverLanesOf`), the source labels that make two
+// rows on one param distinguishable, the mute/move/remove builders, and the panel's edits as
+// those builders write them. The engine (order + mute + the shared enumeration) is #315; this is
+// the surface over it.
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { applyOp, __resetRegistryForTests } from '../core/dag';
@@ -14,11 +15,12 @@ import {
   buildMoveDriverOps,
   buildRemoveDriverOps,
   buildToggleDriverMuteOp,
-  driverBandsForSubject,
-  driverBandsForTarget,
   driverSourceLabel,
+  planDriverStackEdit,
 } from './driverStack';
+import { isDriverMuted } from './paramDrivers';
 import { linkedDataNodeId } from './resolveDataParamOwner';
+import { driverLanesOf, type DriverLane } from './stackTree';
 
 const BOX_ID = 'n_box';
 const METAL = 'material.metalness';
@@ -58,6 +60,11 @@ function buildBandedState(): DagState {
   );
 }
 
+/** The fused-object lanes of the box (its own drivers only). */
+const lanesOf = (state: DagState) => driverLanesOf(state, BOX_ID, null);
+/** A lane's driver ids, top row first: the top one is applied last. */
+const idsOf = (lane: DriverLane) => lane.rows.map((r) => r.nodeId);
+
 beforeEach(() => {
   __resetRegistryForTests();
   registerAllNodes();
@@ -65,16 +72,16 @@ beforeEach(() => {
 
 describe('driverStack — the BAND is the unit (#316)', () => {
   it('groups drivers by param path — one stack per driven param, not one per object', () => {
-    const bands = driverBandsForTarget(buildBandedState(), BOX_ID);
-    expect(bands.map((b) => b.paramPath)).toEqual([METAL, ROUGH]); // sorted, stable
-    expect(bands[0].entries.map((e) => e.nodeId)).toEqual(['d_a', 'd_b']); // bottom → top
-    expect(bands[1].entries.map((e) => e.nodeId)).toEqual(['d_r']);
+    const lanes = lanesOf(buildBandedState());
+    expect(lanes.map((b) => b.paramPath)).toEqual([METAL, ROUGH]); // sorted, stable
+    expect(idsOf(lanes[0])).toEqual(['d_b', 'd_a']); // top (applied last) first
+    expect(idsOf(lanes[1])).toEqual(['d_r']);
   });
 
   it('rows are labelled by their SOURCE — two ParamDrivers on a band must be tellable apart', () => {
-    const bands = driverBandsForTarget(buildBandedState(), BOX_ID);
-    const labels = bands[0].entries.map((e) => e.label);
-    expect(labels).toEqual(['c_a', 'c_b']); // the wired compute nodes, not "ParamDriver" twice
+    const state = buildBandedState();
+    const labels = idsOf(lanesOf(state)[0]).map((id) => driverSourceLabel(state, state.nodes[id]));
+    expect(labels).toEqual(['c_b', 'c_a']); // the wired compute nodes, not "ParamDriver" twice
     expect(new Set(labels).size).toBe(2);
   });
 
@@ -117,9 +124,9 @@ describe('driverStack — the BAND is the unit (#316)', () => {
       paramPath: 'mute',
       value: true,
     } as Op).next;
-    const band = driverBandsForTarget(state, BOX_ID)[0];
-    expect(band.entries.map((e) => e.nodeId)).toEqual(['d_a', 'd_b']);
-    expect(band.entries.map((e) => e.muted)).toEqual([false, true]);
+    const lane = lanesOf(state)[0];
+    expect(idsOf(lane)).toEqual(['d_b', 'd_a']);
+    expect(idsOf(lane).map((id) => isDriverMuted(state.nodes[id]))).toEqual([true, false]);
   });
 });
 
@@ -141,10 +148,7 @@ describe('driverStack — the builders (#316)', () => {
     let state = buildBandedState();
     const ops = buildMoveDriverOps(state, 'd_a', 'up')!; // lift the bottom one above d_b
     for (const op of ops) state = applyOp(state, op).next;
-    expect(driverBandsForTarget(state, BOX_ID)[0].entries.map((e) => e.nodeId)).toEqual([
-      'd_b',
-      'd_a',
-    ]);
+    expect(idsOf(lanesOf(state)[0])).toEqual(['d_a', 'd_b']);
     expect(resolveEvaluatedParam(state, BOX_ID, METAL, ctxAt(0))?.value).toBeCloseTo(0.2); // d_a now on top
   });
 
@@ -163,13 +167,13 @@ describe('driverStack — the builders (#316)', () => {
     for (const op of ops) state = applyOp(state, op).next;
     // The roughness band is untouched by a metalness reorder.
     expect(resolveEvaluatedParam(state, BOX_ID, ROUGH, ctxAt(0))?.value).toBeCloseTo(0.5);
-    expect(driverBandsForTarget(state, BOX_ID)[1].entries.map((e) => e.nodeId)).toEqual(['d_r']);
+    expect(idsOf(lanesOf(state)[1])).toEqual(['d_r']);
   });
 
   it('remove drops the driver and hands the band back to the one below', () => {
     let state = buildBandedState();
     for (const op of buildRemoveDriverOps(state, 'd_b')!) state = applyOp(state, op).next;
-    expect(driverBandsForTarget(state, BOX_ID)[0].entries.map((e) => e.nodeId)).toEqual(['d_a']);
+    expect(idsOf(lanesOf(state)[0])).toEqual(['d_a']);
     expect(resolveEvaluatedParam(state, BOX_ID, METAL, ctxAt(0))?.value).toBeCloseTo(0.2);
   });
 
@@ -178,7 +182,7 @@ describe('driverStack — the builders (#316)', () => {
     for (const id of ['d_a', 'd_b']) {
       for (const op of buildRemoveDriverOps(state, id)!) state = applyOp(state, op).next;
     }
-    expect(driverBandsForTarget(state, BOX_ID).map((b) => b.paramPath)).toEqual([ROUGH]);
+    expect(lanesOf(state).map((b) => b.paramPath)).toEqual([ROUGH]);
     expect(resolveEvaluatedParam(state, BOX_ID, METAL, ctxAt(0))).toBeNull(); // base fallback
   });
 
@@ -190,7 +194,7 @@ describe('driverStack — the builders (#316)', () => {
   });
 });
 
-describe('driverBandsForSubject — both halves of a split object (#425)', () => {
+describe('driverLanesOf — both halves of a split object (#425)', () => {
   // The default box is split-native: `n_box` (Object) poses `n_box_data` (BoxData) via `data`.
   const DATA_ID = 'n_box_data';
 
@@ -215,15 +219,60 @@ describe('driverBandsForSubject — both halves of a split object (#425)', () =>
       wire('c_d', 'd_d'),
     );
     // Exact-id on the Object sees only its own driver.
-    expect(driverBandsForTarget(state, BOX_ID).map((b) => b.paramPath)).toEqual(['position']);
+    expect(lanesOf(state).map((b) => b.paramPath)).toEqual(['position']);
     // Both-halves reaches the data node and merges, sorted by param path.
-    const bands = driverBandsForSubject(state, BOX_ID, linkedDataNodeId(state, BOX_ID));
-    expect(bands.map((b) => b.paramPath)).toEqual([METAL, 'position']);
-    expect(bands.find((b) => b.paramPath === METAL)!.entries.map((e) => e.nodeId)).toEqual(['d_d']);
+    const lanes = driverLanesOf(state, BOX_ID, linkedDataNodeId(state, BOX_ID));
+    expect(lanes.map((b) => b.paramPath)).toEqual([METAL, 'position']);
+    expect(idsOf(lanes.find((b) => b.paramPath === METAL)!)).toEqual(['d_d']);
   });
 
-  it('a fused object (no data half) reduces to driverBandsForTarget', () => {
+  it('a fused object (no data half) reads its own drivers only', () => {
     const state = buildBandedState();
-    expect(driverBandsForSubject(state, BOX_ID, null)).toEqual(driverBandsForTarget(state, BOX_ID));
+    expect(driverLanesOf(state, BOX_ID, BOX_ID)).toEqual(lanesOf(state));
+  });
+});
+
+describe('planDriverStackEdit — the panel edits a driver lane with field writes (#1818)', () => {
+  const run = (state: DagState, edit: Parameters<typeof planDriverStackEdit>[2]) => {
+    const plan = planDriverStackEdit(state, lanesOf(state)[0].rows, edit);
+    if (!plan.ok) throw new Error(plan.reason);
+    return plan.ops.reduce((s, op) => applyOp(s, op).next, state);
+  };
+
+  it('▲ on the lower row applies it later: an `order` swap, and the fold winner follows', () => {
+    let state = buildBandedState();
+    const wiresBefore = JSON.stringify(Object.values(state.nodes).map((n) => n.inputs));
+    state = run(state, { kind: 'move', row: 'd_a', to: 0 });
+    expect(idsOf(lanesOf(state)[0])).toEqual(['d_a', 'd_b']);
+    expect(resolveEvaluatedParam(state, BOX_ID, METAL, ctxAt(0))?.value).toBeCloseTo(0.2);
+    // Drawn, not rewired: no wire changed.
+    expect(JSON.stringify(Object.values(state.nodes).map((n) => n.inputs))).toBe(wiresBefore);
+    // ▼ puts it back.
+    state = run(state, { kind: 'move', row: 'd_a', to: 1 });
+    expect(idsOf(lanesOf(state)[0])).toEqual(['d_b', 'd_a']);
+  });
+
+  it('mute and delete are the driver builders', () => {
+    let state = run(buildBandedState(), { kind: 'mute', row: 'd_b' });
+    expect(state.nodes.d_b.params.mute).toBe(true);
+    expect(resolveEvaluatedParam(state, BOX_ID, METAL, ctxAt(0))?.value).toBeCloseTo(0.2);
+    state = run(state, { kind: 'delete', row: 'd_b' });
+    expect(state.nodes.d_b).toBeUndefined();
+    expect(idsOf(lanesOf(state)[0])).toEqual(['d_a']);
+  });
+
+  it('refuses what a driver lane has no meaning for, and says why', () => {
+    const state = buildBandedState();
+    const rows = lanesOf(state)[0].rows;
+    const reason = (edit: Parameters<typeof planDriverStackEdit>[2]) => {
+      const plan = planDriverStackEdit(state, rows, edit);
+      return plan.ok ? null : plan.reason;
+    };
+    expect(
+      reason({ kind: 'add', nodeId: 'x', nodeType: 'ParamDriver', place: { above: 'd_b' } }),
+    ).toMatch(/parameter row/);
+    expect(reason({ kind: 'regroup', row: 'd_a', place: { above: 'd_b' } })).toMatch(/no wires/);
+    expect(reason({ kind: 'move', row: 'd_r', to: 0 })).toMatch(/not a driver in this list/);
+    expect(reason({ kind: 'move', row: 'd_b', to: 0 })).not.toBeNull(); // already on top
   });
 });

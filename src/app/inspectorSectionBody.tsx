@@ -249,8 +249,8 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
     { key: 'boneMap', applies: (c) => c.ownsInput('boneMap'), placement: 'before' },
   ],
   channel: [],
-  // #312 / #316 — the constraint and driver stacks (OperatorStackRows over
-  // different enumerators). Ungated: declaring the section is the assertion.
+  // #312 / #316 — a constraint step's own influence, and the driver stacks (since #1818 both
+  // stacks are drawn by the one stack panel). Ungated: declaring the section is the assertion.
   constraint: [{ key: 'constraintStack', applies: whenDeclared, placement: 'before' }],
   driver: [{ key: 'driverStack', applies: whenDeclared, placement: 'before' }],
   // #321 — a Curve's control points. A variable-length vec3 list has no generic
