@@ -36,7 +36,7 @@ import type { DagState } from '../core/dag/state';
 import type { EvalCtx, Op } from '../core/dag/types';
 import { buildDefaultDagState } from '../core/project/default';
 import { registerAllNodes } from '../nodes/registerAll';
-import { driverBandsForTarget } from './driverStack';
+import { driverLanesOf } from './stackTree';
 import { buildCrateMockup } from '../test-utils/crateMockup';
 import { cylinderMesh } from '../test-utils/cylinderMesh';
 import { packMeshData } from './meshGeometryData';
@@ -605,7 +605,7 @@ describe('T1 — #1928 honesty: a value row flags rendersBaseOnly when its rende
   });
 
   // #425 — the driver lane of the same surface. A ParamDriver on a DATA-half param targets the data
-  // node, so the exact-id enumeration (`driverBandsForTarget(state, objectId)`) is empty for the
+  // node, so the exact-id read (`driverLanesOf(state, objectId, null)`) is empty for the
   // Object — the row can only appear via the both-halves reach. Asserting that emptiness keeps the
   // test non-vacuous: it proves the driver truly lives on the data half.
   it('a split object: a driver on the DATA half shows a row — the surface reaches through (#425)', () => {
@@ -642,7 +642,7 @@ describe('T1 — #1928 honesty: a value row flags rendersBaseOnly when its rende
       { type: 'connect', from: { node: 'c_m', socket: 'out' }, to: { node: 'd_m', socket: 'in' } },
     ] as Op[]).next;
     // The Object itself owns no driver — the row can only come from reaching the data half.
-    expect(driverBandsForTarget(state, 'imp')).toEqual([]);
+    expect(driverLanesOf(state, 'imp', null)).toEqual([]);
     const driver = groupNamed(objectLayerSurface(state, 'imp', ctxAt(0)).groups, 'driver');
     expect(driver).toBeDefined();
     expect(driver!.rows.some((r) => r.tag === 'material.metalness')).toBe(true);

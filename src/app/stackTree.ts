@@ -36,6 +36,7 @@ import {
 } from '../core/dag/templates';
 import type { Node, NodeRef } from '../core/dag/types';
 import { pickCameraSelect } from '../nodes/CameraSelect';
+import { driverStackForTarget } from './paramDrivers';
 
 export interface StackGroup {
   /** Stable while the wires are: what a panel keeps a group's open state by. */
@@ -351,4 +352,62 @@ export function laneObjectOf(state: DagState, nodeId: string): string | null {
     }
   }
   return null;
+}
+
+/** One driven param of an object and its drivers, as a run the stack panel draws (#1818). */
+export interface DriverLane {
+  readonly paramPath: string;
+  /** The run, top row first: the top one is applied last, as every lane reads. */
+  readonly rows: readonly StackNodeRow[];
+}
+
+/** A row for a node drawn without its wires: what an edge-less lane holds. */
+function orderedRow(node: Node): StackNodeRow {
+  return {
+    kind: 'node',
+    key: node.id,
+    nodeId: node.id,
+    nodeType: node.type,
+    outputSocket: 'out',
+    usedBy: [],
+    blend: null,
+    boundary: null,
+    template: null,
+    groups: [],
+  };
+}
+
+/**
+ * The drivers on `subjectId`, and on `dataId` (its data half, #425), as one run per driven param
+ * (#1818). Drivers are edge-less: each names its `target` and `paramPath` and takes its place by
+ * `order` (`driverStackForTarget`, the same scan and sort the fold reads). They are drawn, not
+ * rewired (decided 2026-11-05): this reads that order as a chain, muted drivers included, and the
+ * panel's edits on it stay `order`, `mute` and delete writes (`planDriverStackEdit`).
+ *
+ * A driver contends only with drivers on the same param, so each param is its own run, sorted by
+ * path. A param both halves drive takes the object's drivers first, then the data half's, in
+ * apply order. A null `dataId`, or one equal to `subjectId`, is a fused object.
+ */
+export function driverLanesOf(
+  state: DagState,
+  subjectId: string,
+  dataId: string | null,
+): DriverLane[] {
+  const ids = dataId && dataId !== subjectId ? [subjectId, dataId] : [subjectId];
+  const byPath = new Map<string, Node[]>();
+  for (const id of ids) {
+    for (const driver of driverStackForTarget(state.nodes, id, undefined, true)) {
+      const path = ((driver.params ?? {}) as { paramPath?: string }).paramPath ?? '';
+      const applied = byPath.get(path);
+      if (applied) applied.push(driver);
+      else byPath.set(path, [driver]);
+    }
+  }
+  return [...byPath.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([paramPath, applied]) => ({
+      paramPath,
+      // Held first applied first; the run reads the other way, its top row applied last.
+      rows: [...applied].reverse().map(orderedRow),
+    }));
 }

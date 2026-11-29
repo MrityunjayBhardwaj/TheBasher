@@ -205,7 +205,7 @@ describe('C2 — inspectorSections declarations', () => {
     // #312 — a Group has a POSE, so it also carries a constraint stack. The pin's
     // intent is PRIMACY (transform leads, layout trails), which still holds.
     // #316 — and its params are drivable, so it carries a Drivers stack too.
-    // #1817 — and the Constraint Stack, before layout so layout still trails.
+    // #1817 — and the Constraints card, before layout so layout still trails.
     expect(snap.Group.inspectorSections).toEqual([
       'transform',
       'constraint',

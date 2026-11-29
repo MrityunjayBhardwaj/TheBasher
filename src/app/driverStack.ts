@@ -14,10 +14,11 @@
 // all per-band — a driver on `intensity` and one on `position` never compete, and the
 // panel renders them as separate stacks rather than one misleading list.
 //
-// Enumeration is NOT duplicated here: it comes from `driverStackForTarget` (paramDrivers.ts)
-// — the SAME scan + sort the fold consumes — asked for its muted members too. If the panel
-// enumerated separately it could drift from the resolver and the rows would stop matching
-// what actually renders (the [[V99]] rule; the same reason constraintStack defers).
+// No rows are listed here (#1818). The stack panel draws drivers like every other lane, from the
+// translator's `driverLanesOf` (stackTree.ts), which reads `driverStackForTarget`
+// (paramDrivers.ts), the SAME scan + sort the fold consumes, muted members included, so the rows
+// can't drift from what renders. What stays here is how the panel's edits are written:
+// `planDriverStackEdit` turns them into these `mute` / `order` / delete writes.
 //
 // There is deliberately NO "+ Add" builder here. A driver is only meaningful once it has a
 // SOURCE (an unbound one would fold a constant 0 straight onto the param and visibly break
@@ -29,23 +30,17 @@
 // free, V1), mirroring operatorStack/constraintStack.
 //
 // REF: src/app/paramDrivers.ts (the shared enumeration + the fold it feeds);
-//      src/app/DriverStackControls.tsx (the panel); src/app/constraintStack.ts (the pose
-//      twin); src/app/ParamDriverBind.tsx (the source picker = the create road).
+//      src/app/DriverStackControls.tsx (the panel); src/app/stackTree.ts (`driverLanesOf`);
+//      src/app/constraintStack.ts (the pose twin); src/app/ParamDriverBind.tsx (the source
+//      picker = the create road).
 
 import type { DagState } from '../core/dag/state';
 import type { Node, Op } from '../core/dag/types';
 import { driverStackForTarget, isDriverMuted } from './paramDrivers';
+import type { StackEdit, StackEditPlan } from './stackEdit';
 import { buildDeleteNodesOps } from './sceneNodeActions';
-import type { StackRowEntry } from './OperatorStackRows';
 import { nodeDisplayName } from './sceneTreeWalk';
 import { transformSourceOf, transformVecSourceOf } from './transformChannelSource';
-
-/** One driven param of an object: the band, and the ordered stack writing it. */
-export interface DriverBand {
-  readonly paramPath: string;
-  /** Bottom → top, muted included — the SAME order the fold applies. */
-  readonly entries: StackRowEntry[];
-}
 
 function nameOf(state: DagState, nodeId: string | undefined): string {
   return nodeId && state.nodes[nodeId] ? nodeDisplayName(state.nodes, nodeId) : '?';
@@ -83,64 +78,6 @@ export function driverSourceLabel(state: DagState, driver: Node): string {
   if (ref?.node) return nameOf(state, ref.node);
 
   return 'unbound';
-}
-
-/**
- * Every driven param BAND on `targetId`, each with its ordered stack (muted included, so a
- * bypassed row still renders and can be re-enabled). Bands are sorted by param path so the
- * panel's section order is stable across edits; the ROWS inside a band keep the fold's
- * bottom → top order, never a sort of their own.
- */
-export function driverBandsForTarget(state: DagState, targetId: string): DriverBand[] {
-  const drivers = driverStackForTarget(state.nodes, targetId, undefined, true);
-  const byPath = new Map<string, Node[]>();
-  for (const d of drivers) {
-    const path = ((d.params ?? {}) as { paramPath?: string }).paramPath ?? '';
-    const arr = byPath.get(path);
-    if (arr) arr.push(d);
-    else byPath.set(path, [d]);
-  }
-  return [...byPath.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([paramPath, members]) => ({
-      paramPath,
-      // `driverStackForTarget` already returned these bottom → top; grouping preserves it.
-      entries: members.map((d) => ({
-        nodeId: d.id,
-        muted: isDriverMuted(d),
-        label: driverSourceLabel(state, d),
-      })),
-    }));
-}
-
-/**
- * The both-halves counterpart of {@link driverBandsForTarget} for a SPLIT object (#425): the
- * driven bands on the Object AND on the data node it poses, merged by param path. A driver on a
- * data-half param (material/size) targets the DATA id while a read surface is asked about the
- * Object the director selected, so the exact-id form silently misses it. `dataId` is the caller's
- * already-resolved `linkedDataNodeId` — this function stays free of the reach, mirroring
- * `bareChannelNodesForSubject`; a null `dataId` (or one equal to `subjectId`) is a fused object and
- * this reduces to `driverBandsForTarget`. Bands stay sorted by param path; the rare shared path
- * concatenates (object entries first), so no param ever renders two sections.
- */
-export function driverBandsForSubject(
-  state: DagState,
-  subjectId: string,
-  dataId: string | null,
-): DriverBand[] {
-  const own = driverBandsForTarget(state, subjectId);
-  if (!dataId || dataId === subjectId) return own;
-  const byPath = new Map<string, DriverBand>();
-  for (const band of [...own, ...driverBandsForTarget(state, dataId)]) {
-    const existing = byPath.get(band.paramPath);
-    byPath.set(
-      band.paramPath,
-      existing
-        ? { paramPath: band.paramPath, entries: [...existing.entries, ...band.entries] }
-        : band,
-    );
-  }
-  return [...byPath.values()].sort((a, b) => a.paramPath.localeCompare(b.paramPath));
 }
 
 /** Bypass / un-bypass a driver. (`mute` — same param name the constraint twin uses; the
@@ -203,4 +140,37 @@ export function buildRemoveDriverOps(state: DagState, driverId: string): Op[] | 
   const node = state.nodes[driverId];
   if (!node || node.type !== 'ParamDriver') return null;
   return buildDeleteNodesOps(state, [driverId]);
+}
+
+/**
+ * A stack panel edit on a driver lane (`driverLanesOf`, #1818), as the driver edits above write it:
+ * drivers are drawn, not rewired (decided 2026-11-05), so mute, move and delete stay `mute`,
+ * `order` and delete writes, and nothing becomes a wire. A move is one step, as ▲ and ▼ make it:
+ * the lane's top row is applied last, so a lower index is later. Adding is refused: a driver is
+ * made on its param row, where its source is picked (`ParamDriverBind`).
+ */
+export function planDriverStackEdit(
+  state: DagState,
+  rows: readonly { readonly key: string; readonly nodeId: string }[],
+  edit: StackEdit,
+): StackEditPlan {
+  const refuse = (reason: string): StackEditPlan => ({ ok: false, reason });
+  if (edit.kind === 'add') return refuse('A driver is bound from its parameter row.');
+  if (edit.kind !== 'mute' && edit.kind !== 'move' && edit.kind !== 'delete') {
+    return refuse('Drivers are ordered in their list; they have no wires to change.');
+  }
+  const from = rows.findIndex((r) => r.key === edit.row);
+  if (from < 0) return refuse(`"${edit.row}" is not a driver in this list.`);
+  const id = rows[from].nodeId;
+  let ops: Op[] | null;
+  if (edit.kind === 'mute') {
+    const op = buildToggleDriverMuteOp(state, id);
+    ops = op ? [op] : null;
+  } else if (edit.kind === 'delete') {
+    ops = buildRemoveDriverOps(state, id);
+  } else {
+    if (Math.abs(edit.to - from) !== 1) return refuse('A driver moves one place at a time.');
+    ops = buildMoveDriverOps(state, id, edit.to < from ? 'up' : 'down');
+  }
+  return ops ? { ok: true, ops } : refuse(`"${id}" can't be changed that way.`);
 }

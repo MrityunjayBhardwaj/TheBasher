@@ -33,14 +33,15 @@ import { buildDefaultDagState } from '../core/project/default';
 import type { DagState } from '../core/dag/state';
 import type { Op } from '../core/dag/types';
 import { canWearMaterial, resolveDataKind } from './modifierGeometry';
+import { isDataLaneOperator, isMaterialLaneOperator, isModifierNode } from './operatorChain';
 import {
   buildAddMaterialOpOps,
   buildAddModifierOps,
-  buildMoveModifierOps,
-  buildRemoveModifierOps,
-  buildToggleModifierMuteOp,
-  enumerateMaterialStack,
+  buildMoveOperatorOps,
+  buildRemoveOperatorOps,
+  buildToggleOperatorMuteOp,
   enumerateModifierStack,
+  enumerateOperatorStack,
   findConsumer,
   resolveStackBase,
   resolveStackObject,
@@ -150,7 +151,7 @@ describe('operatorStack', () => {
     const m2 = r2.id;
 
     // Remove the BOTTOM modifier (m1) — the base should re-wire straight to m2.
-    const ops = buildRemoveModifierOps(state, m1);
+    const ops = buildRemoveOperatorOps(state, m1, isModifierNode);
     expect(ops).not.toBeNull();
     state = applyOps(state, ops!);
 
@@ -164,19 +165,19 @@ describe('operatorStack', () => {
     const state0 = buildDefaultDagState();
     const consumer = findConsumer(state0, BOX_DATA); // the data → Object.data edge
     const { state: s1, id } = addMod(state0, BOX);
-    const s2 = applyOps(s1, buildRemoveModifierOps(s1, id)!);
+    const s2 = applyOps(s1, buildRemoveOperatorOps(s1, id, isModifierNode)!);
     expect(enumerateModifierStack(s2, BOX_DATA)).toEqual([]);
     expect(findConsumer(s2, BOX_DATA)).toEqual(consumer); // back to the original edge
   });
 
   it('mute toggles the bypass param (keyframeable setParam)', () => {
     const { state, id } = addMod(buildDefaultDagState(), BOX);
-    const op = buildToggleModifierMuteOp(state, id);
+    const op = buildToggleOperatorMuteOp(state, id, isModifierNode);
     expect(op).toMatchObject({ type: 'setParam', nodeId: id, paramPath: 'muted', value: true });
     const s2 = applyOp(state, op!).next;
     expect(enumerateModifierStack(s2, BOX_DATA)[0].muted).toBe(true);
     // toggling again clears it
-    expect(buildToggleModifierMuteOp(s2, id)).toMatchObject({ value: false });
+    expect(buildToggleOperatorMuteOp(s2, id, isModifierNode)).toMatchObject({ value: false });
   });
 
   it('reorder swaps two adjacent modifiers by pure re-wiring (base → m2 → m1 → consumer)', () => {
@@ -190,7 +191,7 @@ describe('operatorStack', () => {
     expect(enumerateModifierStack(state, BOX_DATA).map((m) => m.nodeId)).toEqual([m1, m2]);
 
     // Move m1 UP (toward the consumer) — it swaps with m2.
-    const ops = buildMoveModifierOps(state, m1, 'up');
+    const ops = buildMoveOperatorOps(state, m1, 'up', isModifierNode, isDataLaneOperator);
     expect(ops).not.toBeNull();
     state = applyOps(state, ops!);
 
@@ -202,15 +203,15 @@ describe('operatorStack', () => {
 
   it('reorder past the end is a no-op (null)', () => {
     const { state, id } = addMod(buildDefaultDagState(), BOX);
-    expect(buildMoveModifierOps(state, id, 'up')).toBeNull(); // only one — can't go up
-    expect(buildMoveModifierOps(state, id, 'down')).toBeNull(); // nor down
+    expect(buildMoveOperatorOps(state, id, 'up', isModifierNode, isDataLaneOperator)).toBeNull(); // only one — can't go up
+    expect(buildMoveOperatorOps(state, id, 'down', isModifierNode, isDataLaneOperator)).toBeNull(); // nor down
   });
 
   it('the builders reject a non-modifier node', () => {
     const state = buildDefaultDagState();
-    expect(buildRemoveModifierOps(state, BOX)).toBeNull();
-    expect(buildToggleModifierMuteOp(state, BOX)).toBeNull();
-    expect(buildMoveModifierOps(state, BOX, 'up')).toBeNull();
+    expect(buildRemoveOperatorOps(state, BOX, isModifierNode)).toBeNull();
+    expect(buildToggleOperatorMuteOp(state, BOX, isModifierNode)).toBeNull();
+    expect(buildMoveOperatorOps(state, BOX, 'up', isModifierNode, isDataLaneOperator)).toBeNull();
   });
 
   // #498 — the ACCEPT half. Before this, adding a modifier to a camera SUCCEEDED: an
@@ -404,7 +405,11 @@ describe('#526 — a shared data lane: each stack sees its own kind and passes t
 
   it('enumerates the material operator BELOW it, from the same base', () => {
     const { state } = interleaved();
-    expect(enumerateMaterialStack(state, BOX_DATA).map((e) => e.nodeId)).toEqual(['ovr']);
+    expect(
+      enumerateOperatorStack(state, BOX_DATA, isMaterialLaneOperator, isDataLaneOperator).map(
+        (e) => e.nodeId,
+      ),
+    ).toEqual(['ovr']);
   });
 
   it('CONTROL: a lane with only one kind is unchanged', () => {
@@ -412,7 +417,9 @@ describe('#526 — a shared data lane: each stack sees its own kind and passes t
     const { state: withMod, id } = addMod(state, BOX);
     state = withMod;
     expect(enumerateModifierStack(state, BOX_DATA).map((e) => e.nodeId)).toEqual([id]);
-    expect(enumerateMaterialStack(state, BOX_DATA)).toEqual([]);
+    expect(
+      enumerateOperatorStack(state, BOX_DATA, isMaterialLaneOperator, isDataLaneOperator),
+    ).toEqual([]);
   });
 
   it('adds a second modifier ON TOP of the first, not below the material operator', () => {
@@ -462,8 +469,10 @@ describe('#526 — a shared data lane: each stack sees its own kind and passes t
     expect(enumerateModifierStack(state, BOX_DATA).map((e) => e.nodeId)).toEqual([lower, upper]);
     expect(findConsumer(state, lower)!.node).toBe('ovr');
 
-    expect(buildMoveModifierOps(state, upper, 'down')).toBeNull();
-    expect(buildMoveModifierOps(state, lower, 'up')).toBeNull();
+    expect(
+      buildMoveOperatorOps(state, upper, 'down', isModifierNode, isDataLaneOperator),
+    ).toBeNull();
+    expect(buildMoveOperatorOps(state, lower, 'up', isModifierNode, isDataLaneOperator)).toBeNull();
   });
 
   it('CONTROL: reorder still works when the two ARE adjacent', () => {
@@ -474,7 +483,7 @@ describe('#526 — a shared data lane: each stack sees its own kind and passes t
     const { state: s2, id: upper } = addMod(s1, BOX);
     state = s2;
     expect(findConsumer(state, lower)!.node).toBe(upper);
-    const ops = buildMoveModifierOps(state, upper, 'down');
+    const ops = buildMoveOperatorOps(state, upper, 'down', isModifierNode, isDataLaneOperator);
     expect(ops).not.toBeNull();
     expect(enumerateModifierStack(applyOps(state, ops!), BOX_DATA).map((e) => e.nodeId)).toEqual([
       upper,
@@ -502,9 +511,11 @@ describe("#394 S3d — the material lane's ACCEPT, at the one authority both cal
       const res = buildAddMaterialOpOps(state, resolveStackBase(state, BOX), type);
       expect(res, `${type} refused over mesh data`).not.toBeNull();
       const next = applyOps(state, res!.ops);
-      expect(enumerateMaterialStack(next, BOX_DATA).map((e) => e.nodeId)).toEqual([
-        res!.modifierId,
-      ]);
+      expect(
+        enumerateOperatorStack(next, BOX_DATA, isMaterialLaneOperator, isDataLaneOperator).map(
+          (e) => e.nodeId,
+        ),
+      ).toEqual([res!.modifierId]);
     }
   });
 
@@ -549,7 +560,7 @@ describe("#394 S3d — the material lane's ACCEPT, at the one authority both cal
 
   it('OFFER == ACCEPT: the predicate the panel asks is the one the builder asks', () => {
     // [[V108]] asserted as an equality over every base in the default project rather than
-    // as two lists that happen to agree. `canWearMaterial` is what MaterialStackControls
+    // as two lists that happen to agree. `canWearMaterial` is what the Material card
     // computes `addable` from, and what `buildAddMaterialOpOps` gates on — so this is a
     // check that the ONE predicate really is one, not that two spellings match today.
     const state = buildDefaultDagState();

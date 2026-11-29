@@ -28,7 +28,7 @@
 //
 // REF: src/app/operatorChain.ts (`operatorTypesInSection` — the derivation and its lazy
 //      throw); src/app/AddMenu.tsx (the precedent: labels live at the presentation layer);
-//      src/app/ModifierStackControls.tsx + src/app/MaterialStackControls.tsx (the two
+//      src/app/DataStackCards.tsx (the two
 //      callers); src/app/operatorMembership.gate.test.ts; issues #607, #660.
 
 import type { OperatorSection } from '../core/dag/types';

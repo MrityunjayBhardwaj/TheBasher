@@ -1,6 +1,6 @@
 // CurvePointRows — the numeric control-point editor in the Curve inspector section (#321).
 //
-// NOT OperatorStackRows. The rows LOOK similar, and that similarity is a trap: a stack row
+// NOT a stack panel row (StackPanel.tsx). The rows LOOK similar, and that similarity is a trap: a stack row
 // is a NODE (it has a mute flag, an order field, and clicking it selects that node). A curve
 // point carries a stable id now (#453), but none of the rest: no mute, no order, and clicking
 // it selects a POINT, not a node. Sharing the stack component here would mean inventing a mute

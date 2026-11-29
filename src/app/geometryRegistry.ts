@@ -397,7 +397,7 @@ export function availabilityOf(descriptor: GeometryDescriptor): GeometryAvailabi
  * cannot do its job.
  *
  * The codebase's answer for an operator that cannot apply is already decided and written down in
- * `ModifierStackControls`: *"a geometry modifier only rewrites mesh data; on non-mesh data it
+ * `ModifiersCard`: *"a geometry modifier only rewrites mesh data; on non-mesh data it
  * passes THROUGH unchanged."* Passing through is what this selects — and the pass-through is
  * #994's delegation, kept rather than reinvented: the source's own instance, no copy, no second
  * buffer, availability inherited verbatim because the buffers really are the source's.

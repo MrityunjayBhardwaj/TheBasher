@@ -16,8 +16,8 @@
 // would fold nothing and break silently, with the picker looking bound.
 
 import { expect, test } from './_fixtures';
+import { addConstraint } from './_stackCard';
 import { splitCurveOps } from './_splitCurve';
-import { openInspectorSection } from './_inspectorSections';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -110,17 +110,11 @@ async function addAndSelectConstraint(
   await page.evaluate(() =>
     (window as unknown as UiWindow).__basher_selection.getState().select('n_box'),
   );
-  await openInspectorSection(page, 'constraint');
-  const stack = page.getByTestId('constraint-stack');
-  await expect(stack).toBeVisible();
-  await page.getByTestId(`constraint-add-${type}`).click();
-
-  const rows = stack.locator('[data-testid^="constraint-row-"]');
-  await expect(rows).toHaveCount(1);
-  const id = (await rows.first().getAttribute('data-testid'))!.replace('constraint-row-', '');
+  // #1818 — added from the Constraints card.
+  const id = await addConstraint(page, 'n_box', type);
   // The real affordance to edit a constraint: click its row → it becomes the selection →
   // its inspector (with the ref picker) shows.
-  await rows.first().locator('button').first().click();
+  await page.getByTestId(`constraint-chain-row-${id}`).locator('button').first().click();
   return id;
 }
 

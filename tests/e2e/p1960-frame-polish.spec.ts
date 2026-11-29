@@ -9,7 +9,8 @@
 //
 // #1962 — stack rows inset to the panel's padding, and every + Add button wraps onto a line of its
 // own rather than running off the panel's right edge, for all three stacks, in the frame and in a
-// card (a Null's constraints).
+// card (a Null's constraints). Since #1818 every stack is the one stack panel, whose "+ add" opens
+// a menu of offers: those offers are the buttons that must stay reachable.
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
@@ -187,7 +188,7 @@ test("#1961 the pick-a-row line sits under the list, above the picked row's sett
   const line = frame.getByTestId('stack-frame-selected');
   await expect(line).toHaveText('Pick a row: its settings open below.');
   const lastRow = await box(page, `modifier-row-${ids.bevel}`);
-  const list = await box(page, 'modifier-stack');
+  const list = await box(page, 'modifier-panel');
   const tabs = await box(page, 'stack-frame-tab-modifiers');
   let at = await box(page, 'stack-frame-selected');
   expect(at.y).toBeGreaterThanOrEqual(lastRow.y + lastRow.height);
@@ -198,21 +199,21 @@ test("#1961 the pick-a-row line sits under the list, above the picked row's sett
   await frame.getByTestId(`modifier-row-${ids.array}`).getByRole('button').first().click();
   await expect(line).toContainText('its settings follow below.');
   at = await box(page, 'stack-frame-selected');
-  const list2 = await box(page, 'modifier-stack');
+  const list2 = await box(page, 'modifier-panel');
   const count = await box(page, `inspector-input-${ids.array}-count`);
   expect(at.y).toBeGreaterThanOrEqual(list2.y + list2.height);
   expect(count.y).toBeGreaterThanOrEqual(at.y + at.height);
   // Nothing stands between the list and the line: the element before the line holds the list.
   const before = await page
     .getByTestId('stack-frame-selected')
-    .evaluate((el) => !!el.previousElementSibling?.querySelector('[data-testid="modifier-stack"]'));
+    .evaluate((el) => !!el.previousElementSibling?.querySelector('[data-testid="modifier-panel"]'));
   expect(before).toBe(true);
 
   // Constraints and Materials: the line also comes after their lists.
   await select(page, 'n_box');
   for (const [kind, list] of [
-    ['constraints', 'constraint-stack'],
-    ['materials', 'material-op-stack'],
+    ['constraints', 'constraint-chain-panel'],
+    ['materials', 'material-op-panel'],
   ] as const) {
     await page.getByTestId(`stack-frame-tab-${kind}`).click();
     await expect(page.getByTestId('stack-frame-body')).toHaveAttribute('data-stack', kind);
@@ -222,14 +223,32 @@ test("#1961 the pick-a-row line sits under the list, above the picked row's sett
   }
 });
 
-/** Every + Add button of `prefix` lies inside the inspector, and the rows are inset from its left.
+/**
+ * Opens the "+ add" menu of the stack panel drawn under `prefix` (#1818): a card's own "+ add", else
+ * the first row's "+", which shows when a person points at the row.
+ */
+async function openAddMenu(page: Page, prefix: string) {
+  const first = page.getByTestId(`${prefix}-add-first`);
+  if ((await first.count()) > 0) {
+    await first.click();
+  } else {
+    const row = page.locator(`[data-testid^="${prefix}-row-"]`).first();
+    await row.hover();
+    const key = (await row.getAttribute('data-testid'))!.slice(`${prefix}-row-`.length);
+    await page.getByTestId(`${prefix}-add-${key}`).click();
+  }
+  await expect(page.getByTestId(`${prefix}-menu`)).toBeVisible();
+}
+
+/** Every offer in `prefix`'s open "+ add" menu lies inside the inspector, and the rows are inset
+ *  from its left.
  *
  * #1967 — read in ONE round-trip. Each Playwright call costs ~1 s on CI's software renderer, and a
  * call per button (box, label, box again) spent 31 s on the Modifiers stack alone, so the test ran
  * out of its 60 s inside the third stack. The boxes are the same numbers either way. */
 async function expectInsideAndInset(page: Page, prefix: string, rowTestId: string | null) {
   const panel = (await page.getByTestId('inspector').boundingBox())!;
-  const buttons = await page.locator(`[data-testid^="${prefix}-add-"]`).evaluateAll((els) =>
+  const buttons = await page.locator(`[data-testid^="${prefix}-offer-"]`).evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect();
       return { label: el.textContent, x: r.x, width: r.width, height: r.height };
@@ -258,7 +277,7 @@ test('#1962 rows are inset and every + Add button is reachable, for all three st
   await select(page, 'n_box');
   const rows = {
     modifiers: ['modifier', `modifier-row-${ids.array}`],
-    constraints: ['constraint', null],
+    constraints: ['constraint-chain', null],
     materials: ['material-op', null],
   } as const;
   for (const kind of ['modifiers', 'constraints', 'materials'] as const) {
@@ -269,6 +288,7 @@ test('#1962 rows are inset and every + Add button is reachable, for all three st
     const firstRow =
       row ??
       (await page.locator(`[data-testid^="${prefix}-row-"]`).first().getAttribute('data-testid'));
+    await openAddMenu(page, prefix);
     await expectInsideAndInset(page, prefix, firstRow);
   }
 });
@@ -288,13 +308,16 @@ test("#1962 outside the frame (a Null's Constraint card) the same rows are inset
   });
   await select(page, 'n_null1962');
   await expect(page.getByTestId('inspector-node-name')).toHaveText('n_null1962');
-  const toggle = page.getByTestId('inspector-section-toggle-constraint');
-  if (!(await page.getByTestId('inspector-section-body-constraint').isVisible())) {
+  // #1818 — a Null's constraints are its Constraints card ('stack'), the one stack panel.
+  const toggle = page.getByTestId('inspector-section-toggle-stack');
+  if (!(await page.getByTestId('inspector-section-body-stack').isVisible())) {
     await toggle.click();
   }
-  await expect(page.getByTestId('constraint-stack')).toBeVisible();
-  await page.getByTestId('constraint-add-TrackTo').click();
-  const row = page.locator('[data-testid^="constraint-row-"]').first();
+  await expect(page.getByTestId('constraint-chain-panel')).toBeVisible();
+  await page.getByTestId('constraint-chain-empty-n_null1962-constraints').click();
+  await page.getByTestId('constraint-chain-offer-TrackTo').click();
+  const row = page.locator('[data-testid^="constraint-chain-row-TrackTo"]').first();
   await expect(row).toBeVisible();
-  await expectInsideAndInset(page, 'constraint', await row.getAttribute('data-testid'));
+  await openAddMenu(page, 'constraint-chain');
+  await expectInsideAndInset(page, 'constraint-chain', await row.getAttribute('data-testid'));
 });

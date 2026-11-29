@@ -1,6 +1,6 @@
 // addModifier Mutator — the agent's authoring op for the geometry OperatorStack
 // (epic #201, #209, V58). The agent counterpart of the UI's "+ Add Modifier"
-// (ModifierStackControls): it inserts a geometry modifier at the TOP of a mesh's
+// (the Modifiers card, `ModifiersCard`): it inserts a geometry modifier at the TOP of a mesh's
 // stack through the SAME operatorStack.buildAddModifierOps the panel uses — one
 // wiring authority, no second road. §2.2's "add a Subdivide / add a Track-To"
 // agent op, instantiated for the geometry stack.

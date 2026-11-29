@@ -14,10 +14,11 @@
 // ever reads zero, this spec is measuring itself and not the app.
 //
 // REF: src/app/dataSectionCapability.ts (the per-kind table);
-//      src/app/ModifierStackControls.tsx (the offer);
+//      src/app/DataStackCards.tsx (the offer);
 //      src/app/operatorStack.ts (`buildAddModifierOps` — the accept). Issues #498, #415.
 import { expect, test } from './_fixtures';
 import { openStackInFrame } from './_inspectorSections';
+import { stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -37,20 +38,24 @@ async function selectAndOpenModifiers(page: import('@playwright/test').Page, nod
   // takes, a camera's or a light's as a tab it cannot take, whose note says why. No Modifier card
   // renders beside the frame for any of them.
   await expect(page.getByTestId('inspector-node-name')).toHaveText(nodeId);
-  // Open FIRST — `modifier-stack` does not exist in the DOM until the stack is shown, so
-  // asserting it visible beforehand fails on every subject including the positive control
-  // (measured while writing this).
+  // Open FIRST — the Modifiers card (`modifier-panel`, #1818) does not exist in the DOM until the
+  // stack is shown, so asserting it visible beforehand fails on every subject including the
+  // positive control (measured while writing this).
   await openStackInFrame(page, 'modifiers');
   // The select and the button read must not share a tick — React has not re-rendered
   // yet, and a same-tick query returns the PREVIOUS selection's buttons. Awaiting the
-  // stack is what separates them.
-  await expect(page.getByTestId('stack-frame').getByTestId('modifier-stack')).toBeVisible();
-  await expect(page.getByTestId('modifier-stack')).toHaveCount(1);
+  // card is what separates them.
+  await expect(page.getByTestId('stack-frame').getByTestId('modifier-panel')).toBeVisible();
+  await expect(stackCard(page, 'modifier')).toHaveCount(1);
   await expect(page.getByTestId('inspector-section-modifier')).toHaveCount(0);
 }
 
+/** #1818 — what the card offers to add: none when it shows no "+ add", else what its menu lists. */
 async function addButtonCount(page: import('@playwright/test').Page) {
-  return page.locator('[data-testid^="modifier-add-"]').count();
+  const add = page.getByTestId('modifier-add-first');
+  if ((await add.count()) === 0) return 0;
+  await add.click();
+  return page.locator('[data-testid^="modifier-offer-"]').count();
 }
 
 test('#498 a mesh Object offers the modifier stack (the positive control)', async ({ page }) => {

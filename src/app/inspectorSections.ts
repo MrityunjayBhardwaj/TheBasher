@@ -109,7 +109,7 @@ export function formatSectionLabel(id: SectionId): string {
  */
 const SECTION_LABELS: Partial<Record<SectionId, string>> = {
   slots: 'Material Slots',
-  stack: 'Constraint Stack',
+  stack: 'Constraints',
   layers: 'What Changes This',
 };
 
@@ -179,7 +179,7 @@ export function sectionsOf(
   if (!node) return NO_SECTIONS;
   const declared = getNodeType(node.type)?.inspectorSections ?? NO_SECTIONS;
   // #1817 — a node a type can't know is on a lane: a Mix or Lag wired into an object's constraints.
-  // Selecting it shows that object's Constraint Stack, as selecting a Track-To does, instead of
+  // Selecting it shows that object's Constraints card, as selecting a Track-To does, instead of
   // taking the stack away from under the person's hand. Its own params stay where they were.
   if (!declared.includes('stack') && nodeId && laneObjectOf(state, nodeId) !== null) {
     let withStack = withStackSections.get(declared);

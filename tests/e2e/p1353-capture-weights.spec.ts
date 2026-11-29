@@ -197,7 +197,8 @@ test('#1353 — a tube bound to a chain made in Edit mode bends smoothly, with n
   await expect(bind).toHaveCount(0);
 
   // The Capture row says what it did, and names its armature.
-  await page.getByTestId(`modifier-row-${capture}`).click();
+  // #1818 — the row's name selects it; a row's edits show on hover, so its middle can be one.
+  await page.getByTestId(`modifier-row-${capture}`).getByRole('button').first().click();
   await expect(page.getByTestId('capture-status')).toHaveText('400 points bound to 3 bones.');
   await expect(page.getByTestId('skin-armature')).toHaveValue(armature);
   // Pointed at nothing, it says why nothing is captured — and pointed back, it captures again.

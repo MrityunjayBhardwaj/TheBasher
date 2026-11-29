@@ -1,7 +1,7 @@
 // #1959 — the stack frame holds the stack it shows. The picked stack's rows and its + Add are drawn
-// INSIDE the frame, by the same panels the Modifier / Constraint / Constraint Stack / Material
-// cards drew them with; those cards no longer render as separate sections for an object with the
-// frame, and the switch swaps what the frame draws.
+// INSIDE the frame, by the same section bodies the Modifier / Constraint / Constraints / Material
+// cards drew them with (since #1818, the one stack panel's cards); those cards no longer render as
+// separate sections for an object with the frame, and the switch swaps what the frame draws.
 //
 // The box gets a Track To, an Array and a Bevel, and a material operator, through the panels' own
 // builders. A Null has no frame, so its Constraint sections stay cards; a camera's frame shows its
@@ -103,28 +103,30 @@ test('the frame draws the picked stack inside itself, and the switch swaps it', 
   await expect(body).toHaveAttribute('data-stack', 'modifiers');
   await expect(frame.getByTestId(`modifier-row-${ids.array}`)).toBeVisible();
   await expect(frame.getByTestId(`modifier-row-${ids.bevel}`)).toBeVisible();
-  await expect(frame.getByTestId('modifier-add-ArrayModifier')).toBeVisible();
+  await expect(frame.getByTestId('modifier-add-first')).toBeVisible();
   // The rows are drawn once, in the frame.
   await expect(page.getByTestId(`modifier-row-${ids.array}`)).toHaveCount(1);
   // A modifier's own settings open when its row is picked; they are not piled under the list.
   await expect(page.getByTestId(`inspector-input-${ids.array}-count`)).toHaveCount(0);
-  await expect(frame.getByTestId(`constraint-row-${ids.constraint}`)).toHaveCount(0);
+  await expect(frame.getByTestId(`constraint-chain-row-${ids.constraint}`)).toHaveCount(0);
 
   // Constraints: the swap. Its rows and + Add come in, the modifiers go.
   await page.getByTestId('stack-frame-tab-constraints').click();
   await expect(body).toHaveAttribute('data-stack', 'constraints');
-  await expect(frame.getByTestId(`constraint-row-${ids.constraint}`)).toBeVisible();
-  await expect(frame.getByTestId('constraint-add-TrackTo')).toBeVisible();
-  // The stack panel on the object's lane (the Constraint Stack section's body) comes too.
+  await expect(frame.getByTestId(`constraint-chain-row-${ids.constraint}`)).toBeVisible();
+  // #1818 — the stack panel on the object's lane (the Constraints section's body) is the one list:
+  // the constraint is drawn once, and its + Add sits on its row.
   await expect(frame.getByTestId('stack-frame-section-stack')).toHaveCount(1);
+  await expect(page.getByTestId(`constraint-chain-row-${ids.constraint}`)).toHaveCount(1);
+  await expect(frame.getByTestId(`constraint-chain-add-${ids.constraint}`)).toHaveCount(1);
   await expect(page.getByTestId(`modifier-row-${ids.array}`)).toHaveCount(0);
 
   // Materials: the material operator's row, and the material's own settings keep their home here.
   await page.getByTestId('stack-frame-tab-materials').click();
   await expect(body).toHaveAttribute('data-stack', 'materials');
   await expect(frame.getByTestId(`material-op-row-${ids.material}`)).toBeVisible();
-  await expect(frame.getByTestId('material-op-add-MaterialOverrideOp')).toBeVisible();
-  await expect(page.getByTestId(`constraint-row-${ids.constraint}`)).toHaveCount(0);
+  await expect(frame.getByTestId('material-op-add-first')).toBeVisible();
+  await expect(page.getByTestId(`constraint-chain-row-${ids.constraint}`)).toHaveCount(0);
 
   // Still no separate stack sections, whichever stack shows.
   for (const id of STACK_SECTIONS) {
@@ -224,6 +226,6 @@ test('a selected material operator: its stack is listed once, and its settings f
   // The operator's own section and its data node's both draw the material list; the frame
   // draws it once.
   await expect(page.getByTestId(`material-op-row-${ids.material}`)).toHaveCount(1);
-  await expect(page.getByTestId('material-op-add-MaterialOverrideOp')).toHaveCount(1);
+  await expect(page.getByTestId('material-op-add-first')).toHaveCount(1);
   await expect(page.getByTestId('inspector-section-material')).toHaveCount(0);
 });

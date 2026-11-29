@@ -128,11 +128,11 @@ describe('a row', () => {
     expect(sectionsOf(wired, curve)).not.toContain('stack');
   });
 
-  it('an object shows its own Constraint Stack card', () => {
+  it('an object shows its own Constraints card', () => {
     expect(sectionsOf(m.state, m.crate.node)).toContain('stack');
   });
 
-  it('a node on no constraints lane gets no Constraint Stack card', () => {
+  it('a node on no constraints lane gets no Constraints card', () => {
     expect(sectionsOf(m.state, 'mirror')).not.toContain('stack');
     const spare = Object.keys(m.state.nodes).find(
       (id) => m.state.nodes[id].type === m.state.nodes[m.lag].type && id !== m.lag,

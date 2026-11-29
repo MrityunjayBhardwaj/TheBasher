@@ -9,7 +9,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './_fixtures';
 import { openInspector, openLightStudio } from './_rightPanel';
-import { openInspectorSection } from './_inspectorSections';
+import { addConstraint } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -155,14 +155,9 @@ test('the node-reference picker shows a dangling target as not found, and an inv
 }) => {
   await boot(page);
   await page.evaluate(() => (window as unknown as W).__basher_selection.getState().select('n_box'));
-  await openInspectorSection(page, 'constraint');
-  const stack = page.getByTestId('constraint-stack');
-  await expect(stack).toBeVisible();
-  await page.getByTestId('constraint-add-TrackTo').click();
-  const rows = stack.locator('[data-testid^="constraint-row-"]');
-  await expect(rows).toHaveCount(1);
-  const ttId = (await rows.first().getAttribute('data-testid'))!.replace('constraint-row-', '');
-  await rows.first().locator('button').first().click();
+  // #1818 — added from the Constraints card; clicking its row selects it.
+  const ttId = await addConstraint(page, 'n_box', 'TrackTo');
+  await page.getByTestId(`constraint-chain-row-${ttId}`).locator('button').first().click();
   const testid = `inspector-noderef-${ttId}-aimNode`;
   await expect(page.getByTestId(testid)).toBeVisible();
 

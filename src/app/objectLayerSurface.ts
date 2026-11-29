@@ -30,7 +30,7 @@
 // they are folds inside `resolveEvaluatedParam` (`:98-156`, base → channels → strips → drivers →
 // mute, render-identical), each enumerated by its OWN function off the object id, not by walking
 // edges. So they need a per-lane ADAPTER rather than `layerView`: `bareChannelNodesForSubject`,
-// `stripChannelValuesForTarget` and `driverBandsForSubject` each yield that lane's contributors, and
+// `stripChannelValuesForTarget` and `driverLanesOf` each yield that lane's contributors, and
 // the adapter maps each to the SAME `RowView` the structural lanes use. A value row's displayed
 // amount is the FOLDED param value — `resolveEvaluatedParam(state, objectId, paramPath, ctx, cache)`,
 // the render's own read — so read == render holds through each lane's native read, not one call.
@@ -56,14 +56,14 @@
 //      src/app/layerView.ts; src/app/stackTree.ts (`stackOf`); src/app/operatorStack.ts
 //      (`resolveStackObject`); src/app/operatorChain.ts (`rowLaneOfType`);
 //      src/app/resolveEvaluatedParam.ts (the value fold); src/app/driverStack.ts
-//      (`driverBandsForSubject`); src/app/layeredChannels.ts (`stripChannelValuesForTarget`);
+//      (`driverLanesOf`); src/app/layeredChannels.ts (`stripChannelValuesForTarget`);
 //      src/app/nodeChannels.ts (`channelEntriesFromNodes` / `bareChannelNodesForSubject`);
 //      src/app/resolveDataParamOwner.ts (`linkedDataNodeId`, the object↔data reach, #425).
 
 import type { EvaluatorCache } from '../core/dag/evaluator';
 import type { DagState } from '../core/dag/state';
 import type { EvalCtx, SocketTypeName } from '../core/dag/types';
-import { driverBandsForSubject } from './driverStack';
+import { driverSourceLabel } from './driverStack';
 import { isImportedChildMaterialPath } from './importedChild';
 import { formatValue, layerView, type RowView } from './layerView';
 import { stripChannelValuesForTarget } from './layeredChannels';
@@ -72,7 +72,8 @@ import { rowLaneOfType } from './operatorChain';
 import { resolveStackObject } from './operatorStack';
 import { linkedDataNodeId } from './resolveDataParamOwner';
 import { resolveEvaluatedParam } from './resolveEvaluatedParam';
-import { stackOf, type StackNodeRow, type StackRow } from './stackTree';
+import { isDriverMuted } from './paramDrivers';
+import { driverLanesOf, stackOf, type StackNodeRow, type StackRow } from './stackTree';
 import { stripTargetsOf } from './stripTargetIndex';
 
 /**
@@ -188,7 +189,7 @@ function valueRow(
  * the DATA node, while the surface is asked about the Object the director selected — so an exact-id
  * enumeration would render but produce NO row, leaving "what changes this object" INCOMPLETE on a
  * split object (imported mesh, an explicit object↔data split). The channel and driver lanes reach
- * through with the both-halves form (`bareChannelNodesForSubject` / `driverBandsForSubject` + the
+ * through with the both-halves form (`bareChannelNodesForSubject` / `driverLanesOf` + the
  * `linkedDataNodeId` reach), the SAME pair the render fold uses, so the rows match what renders. The
  * STRIP lane needs no reach: a Strip carries ONE `target` and management always mints it on the
  * Object (V112 — animation aggregates under the Object; see `posingObjectId`), so a data-half strip
@@ -233,12 +234,24 @@ function valueLaneGroups(
       )
     : [];
 
-  // driver — every driven param BAND on the object OR its data half, one row per contributor (its
-  // driver source name + its own node), the SAME bottom → top order `DriverStackControls` renders.
-  const driverRows = driverBandsForSubject(state, objectId, dataId).flatMap((band) =>
-    band.entries.map((e) =>
-      valueRow('driver', e.label, band.paramPath, e.muted, folded(band.paramPath), e.nodeId),
-    ),
+  // driver — every driven param on the object OR its data half, one row per contributor (its
+  // driver source name + its own node), read off the same lanes the Drivers card draws
+  // (`driverLanesOf`, #1818), in apply order (bottom → top), as this list has always read them.
+  const driverRows = driverLanesOf(state, objectId, dataId).flatMap((lane) =>
+    [...lane.rows].reverse().flatMap((row) => {
+      const node = state.nodes[row.nodeId];
+      if (!node) return [];
+      return [
+        valueRow(
+          'driver',
+          driverSourceLabel(state, node),
+          lane.paramPath,
+          isDriverMuted(node),
+          folded(lane.paramPath),
+          row.nodeId,
+        ),
+      ];
+    }),
   );
 
   const groups: LaneGroup[] = [];

@@ -144,8 +144,9 @@ test('a new spot comes aimed at an empty at the origin, and its aim object can b
     (id) => (window as unknown as W).__basher_selection.getState().select(id),
     objId!,
   );
-  await openInspectorSection(page, 'constraint');
-  const row = page.getByTestId(`constraint-row-${ttId}`);
+  // #1818 — the light's stack is its Constraints card.
+  await openInspectorSection(page, 'stack');
+  const row = page.getByTestId(`constraint-chain-row-${ttId}`);
   await expect(row).toBeVisible();
   await row.locator('button').first().click();
 

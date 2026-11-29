@@ -200,7 +200,7 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
       // raw row in the unrouted bucket beside the selector that renders it.
       omitRowKeys: ['slotIndex'],
     },
-    // #394 S3d — the material operator stack, the fourth OperatorStackRows caller.
+    // #394 S3d — the material operator stack, drawn as the Material card since #1818.
     //
     // `whenDeclared` rather than a possession test, and the reason is a limit of this
     // table rather than a looser rule: "is this node a DATA-LANE SOURCE?" is answered by
@@ -208,7 +208,7 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
     // and no evaluator — it is a pure, allocation-free predicate over params. Five other
     // node types declare 'material' without being on the lane (`Material` itself, the
     // scene-band `MaterialOverride`, `GltfData`, `GltfAsset`, `ScatterNode`), so the
-    // control renders NOTHING for them, decided inside `MaterialStackControls` where the
+    // control renders NOTHING for them, decided inside `MaterialCard` where the
     // question can actually be asked. Stated here so the split does not read as an
     // oversight: the table gates on declaration, the component gates on the lane.
     //
@@ -249,8 +249,8 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
     { key: 'boneMap', applies: (c) => c.ownsInput('boneMap'), placement: 'before' },
   ],
   channel: [],
-  // #312 / #316 — the constraint and driver stacks (OperatorStackRows over
-  // different enumerators). Ungated: declaring the section is the assertion.
+  // #312 / #316 — a constraint step's own influence, and the driver stacks (since #1818 both
+  // stacks are drawn by the one stack panel). Ungated: declaring the section is the assertion.
   constraint: [{ key: 'constraintStack', applies: whenDeclared, placement: 'before' }],
   driver: [{ key: 'driverStack', applies: whenDeclared, placement: 'before' }],
   // #321 — a Curve's control points. A variable-length vec3 list has no generic

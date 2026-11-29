@@ -305,7 +305,8 @@ describe('ns-2 step 3 — the bypass, censused with its category attached', () =
     // itself the assertion that this step stayed inside its lane.
     expect(casts).toEqual([
       ['src/app/constraintChain.ts', 1], // constraint / driver lane — OUT of this phase (#673)
-      ['src/app/constraintStack.ts', 1], // constraint / driver lane — OUT of this phase (#673)
+      // `src/app/constraintStack.ts` (1) LEFT at #1818: its cast was in the old panel's mute
+      // toggle, which went with the panel; the stack panel mutes through `stackEdit.ts`.
       ['src/app/nodeConstraints.ts', 2], // constraint / driver lane — OUT of this phase (#673)
       // `src/timeline/TimelineDrawer.tsx` (2, timeline lane) LEFT at #1215: its Mute/Solo pressed state
       // and toggle read the flag through the row resolver (`rowFlag`, `rowFlagToggleOps`), where the
@@ -378,8 +379,8 @@ describe('ns-2 step 3 — the bypass, censused with its category attached', () =
     for (const [file, pattern] of [
       ['src/app/operatorChain.ts', /MODIFIER_NODE_TYPES/],
       ['src/app/operatorChain.ts', /EFFECT_NODE_TYPES/],
-      ['src/app/ModifierStackControls.tsx', /const ADDABLE\b/],
-      ['src/app/MaterialStackControls.tsx', /const ADDABLE\b/],
+      // #1818 — both "+ Add" menus now live on the Modifiers and Material cards.
+      ['src/app/DataStackCards.tsx', /const ADDABLE\b/],
     ] as const) {
       const body = FILES.find(([p]) => p === file)?.[1];
       expect(body, `${file} must still be readable`).toBeDefined();

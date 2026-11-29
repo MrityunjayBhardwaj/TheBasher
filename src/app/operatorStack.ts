@@ -174,14 +174,6 @@ export function enumerateModifierStack(state: DagState, baseNodeId: string): Mod
   return enumerateOperatorStack(state, baseNodeId, isModifierNode, isDataLaneOperator);
 }
 
-/** The MATERIAL-operator stack on `baseNodeId` (bottom → top). The material
- *  instantiation of {@link enumerateOperatorStack} — the fourth stack, and the second
- *  sharing the data lane, so it passes through geometry modifiers the same way the
- *  geometry stack passes through material operators (#526). */
-export function enumerateMaterialStack(state: DagState, baseNodeId: string): ModifierEntry[] {
-  return enumerateOperatorStack(state, baseNodeId, isMaterialLaneOperator, isDataLaneOperator);
-}
-
 /** The Image→Image effect stack on `baseNodeId` (bottom → top). The video-effect
  *  instantiation of {@link enumerateOperatorStack}. */
 export function enumerateEffectStack(state: DagState, baseNodeId: string): ModifierEntry[] {
@@ -412,7 +404,7 @@ export function buildAddModifierOps(
  *
  * Gating the panel's `onAdd` instead would leave the agent free to build the same graph,
  * which is precisely the argument that put `canModifyGeometry` in `buildAddModifierOps`
- * rather than in `ModifierStackControls`.
+ * rather than in `ModifiersCard`.
  */
 export function buildAddMaterialOpOps(
   state: DagState,
@@ -493,11 +485,6 @@ export function buildRemoveOperatorOps(
   return ops;
 }
 
-/** Remove a geometry modifier from its stack, splicing the chain closed. */
-export function buildRemoveModifierOps(state: DagState, modifierId: string): Op[] | null {
-  return buildRemoveOperatorOps(state, modifierId, isModifierNode);
-}
-
 /** Remove a video effect from its stack, splicing the Image chain closed. */
 export function buildRemoveEffectOps(state: DagState, effectId: string): Op[] | null {
   return buildRemoveOperatorOps(state, effectId, isEffectNode);
@@ -524,10 +511,6 @@ export function buildToggleOperatorMuteOp(
   const param = def !== undefined ? bypassParamOf(def) : null;
   if (param === null) return null;
   return { type: 'setParam', nodeId: operatorId, paramPath: param, value: !bypassed(node!) };
-}
-
-export function buildToggleModifierMuteOp(state: DagState, modifierId: string): Op | null {
-  return buildToggleOperatorMuteOp(state, modifierId, isModifierNode);
 }
 
 export function buildToggleEffectMuteOp(state: DagState, effectId: string): Op | null {
@@ -632,34 +615,6 @@ export function buildMoveOperatorOps(
     });
   }
   return ops;
-}
-
-/** Move a geometry modifier one slot up/down its stack. */
-export function buildMoveModifierOps(
-  state: DagState,
-  modifierId: string,
-  dir: 'up' | 'down',
-): Op[] | null {
-  return buildMoveOperatorOps(state, modifierId, dir, isModifierNode, isDataLaneOperator);
-}
-
-/** Move a material operator one slot up/down its stack (shares the data lane). */
-export function buildMoveMaterialOpOps(
-  state: DagState,
-  operatorId: string,
-  dir: 'up' | 'down',
-): Op[] | null {
-  return buildMoveOperatorOps(state, operatorId, dir, isMaterialLaneOperator, isDataLaneOperator);
-}
-
-/** Remove a material operator from its stack, splicing the data lane closed. */
-export function buildRemoveMaterialOpOps(state: DagState, operatorId: string): Op[] | null {
-  return buildRemoveOperatorOps(state, operatorId, isMaterialLaneOperator);
-}
-
-/** Toggle a material operator's mute (the stack bypass). */
-export function buildToggleMaterialOpMuteOp(state: DagState, operatorId: string): Op | null {
-  return buildToggleOperatorMuteOp(state, operatorId, isMaterialLaneOperator);
 }
 
 /** Move a video effect one slot up/down its stack. */

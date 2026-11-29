@@ -62,6 +62,7 @@
 
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
+import { addFromCard, stackCard } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -201,12 +202,13 @@ test.beforeEach(async ({ page }) => {
  * and an absent control are the same `false`.
  */
 async function addExpandedMask(page: import('@playwright/test').Page): Promise<string> {
-  const stack = page.getByTestId('modifier-stack');
-  await page.getByTestId('modifier-add-MaskModifier').click();
+  const stack = stackCard(page, 'modifier');
+  await addFromCard(page, 'modifier', 'MaskModifier');
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
   const row = stack.locator('[data-testid^="modifier-row-"]').first();
   const modifierId = (await row.getAttribute('data-testid'))!.replace('modifier-row-', '');
-  await row.click();
+  // #1818 — the row's name selects it; a row's edits show on hover, so its middle can be one.
+  await row.getByRole('button').first().click();
   // Assert the controls mounted rather than assuming the click landed.
   await expect(page.getByTestId(`inspector-query-${modifierId}-scope`)).toBeVisible();
   return modifierId;

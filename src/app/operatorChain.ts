@@ -107,7 +107,7 @@ export function rowLaneOfType(type: NodeTypeId): SocketTypeName | null {
  * That is the difference between a wrong answer and a refusal to answer.
  *
  * Returned sorted, so the set has one spelling. Menu ORDER is a presentation concern and
- * belongs to the panel, not here — see `ModifierStackControls`.
+ * belongs to the panel, not here — see `ModifiersCard`.
  */
 export function operatorTypesInSection(section: OperatorSection): string[] {
   const all = listNodeTypes();
