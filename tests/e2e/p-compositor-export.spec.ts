@@ -28,11 +28,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Export ▸ MP4 produces a downloadable video file with real bytes', async ({ page }) => {
+  // An export renders every frame of the comp, and CI renders in software. Measured on CI: the PNG
+  // export below passes in about 53 s and has timed out at the default 60 s on three runs, and this
+  // one falls back to the same PNG sequence where WebCodecs H.264 is missing. The work is real, so
+  // the budget triples (test.slow) rather than the work being skipped (#1978, as #1967 did).
+  test.slow();
   await addClip(page, 1);
 
   await page.getByTestId('video-mode-export').click();
   const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout: 60_000 }),
+    page.waitForEvent('download', { timeout: 150_000 }),
     page.getByTestId('video-mode-export-mp4').click(),
   ]);
 
@@ -48,11 +53,12 @@ test('Export ▸ MP4 produces a downloadable video file with real bytes', async 
 });
 
 test('Export ▸ PNG Sequence produces a non-trivial .zip', async ({ page }) => {
+  test.slow(); // the same export as above, every frame drawn in software on CI
   await addClip(page, 1);
 
   await page.getByTestId('video-mode-export').click();
   const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout: 60_000 }),
+    page.waitForEvent('download', { timeout: 150_000 }),
     page.getByTestId('video-mode-export-png').click(),
   ]);
 
