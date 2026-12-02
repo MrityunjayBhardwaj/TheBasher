@@ -1264,11 +1264,19 @@ export function registerFormatMigration(fromVersion: number, fn: FormatMigration
 
 export function migrateProjectFormat(raw: unknown): unknown {
   let cur = raw;
-  let safety = 32;
-  while (safety-- > 0) {
+  // #1980 — one step per version, so a v0 file takes PROJECT_FORMAT_VERSION steps. The cap only
+  // stops a step that never raises the version, and running out of it throws: a fixed cap of 32
+  // once returned a file one step short of current, unmigrated and unreported.
+  let steps = 0;
+  for (;;) {
     const obj = cur as { formatVersion?: number };
     if (typeof obj?.formatVersion !== 'number') break;
     if (obj.formatVersion >= PROJECT_FORMAT_VERSION) break;
+    if (steps++ >= PROJECT_FORMAT_VERSION) {
+      throw new Error(
+        `Project format ladder did not reach v${PROJECT_FORMAT_VERSION} in ${PROJECT_FORMAT_VERSION} steps: stuck at v${obj.formatVersion}`,
+      );
+    }
     const step = formatMigrations[obj.formatVersion];
     if (!step) {
       throw new Error(
