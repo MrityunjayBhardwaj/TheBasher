@@ -1,7 +1,11 @@
 # The layer panel: one contract for every chain (#1805)
 
 Status: **approved by the user on 2026-12-03.** S0 (as S0a `f70f116c` and S0b `1188b118`) and S1
-(`e39f1fa4`) are on main; S2 is next. §2 below records the code as measured when this note was
+(`e39f1fa4`) are on main. S2 is built on `feat/1894-layer-contract`: quiet rows, the toolbar on the
+selected row, a duplicate edit, and gates G3–G5 (the mix half of G5 comes with S3). Two choices
+made while building it: the selected row's influence is not repeated under the list (its badge
+shows it and the step's own settings edit it), and the Constraints card starts open on every type
+(user, 2026-12-03), so a step picked outside the stack frame keeps its toolbar on screen. S3 is next. §2 below records the code as measured when this note was
 written (2026-11-13), before those slices landed. The rules it builds on were decided by the user on
 2026-11-12 and 2026-11-13 and are recorded in #1805, "The panel: one layer contract". This note
 settles what those rules leave open: **where a layer's wrapper lives in the graph**, how the panel
