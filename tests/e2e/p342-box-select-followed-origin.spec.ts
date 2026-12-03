@@ -88,7 +88,7 @@ async function followPosedPath(page: import('@playwright/test').Page) {
           type: 'addNode',
           nodeId: 'n_box_fp',
           nodeType: 'FollowPath',
-          params: { target: 'n_box', curve: 'n_path', evalTime: 0.5, offset: 0, order: 0 },
+          params: { target: 'n_box', curve: 'n_path', evalTime: 0.5, offset: 0 },
         },
       ],
       'user',

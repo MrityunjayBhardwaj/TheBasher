@@ -109,7 +109,7 @@ async function follow(page: import('@playwright/test').Page, ops: unknown[], tar
             type: 'addNode',
             nodeId: `${targetId}_fp`,
             nodeType: 'FollowPath',
-            params: { target: targetId, curve: 'n_path', evalTime: 0.5, offset: 0, order: 0 },
+            params: { target: targetId, curve: 'n_path', evalTime: 0.5, offset: 0 },
           },
         ],
         'user',

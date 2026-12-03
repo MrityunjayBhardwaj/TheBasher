@@ -171,7 +171,6 @@ const DEFAULT_OPS: Op[] = [
       aimPoint: [0, 0, 0],
       up: [0, 1, 0],
       mute: false,
-      order: 0,
     },
   },
 ];

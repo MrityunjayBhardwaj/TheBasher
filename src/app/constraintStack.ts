@@ -5,7 +5,7 @@
 //   operatorStack (SOP) : a stack is a wired sub-chain. add/move/remove = RE-WIRING.
 //   constraintStack(CHOP): the same now, on the object's chain (#1811): add names the object and a
 //                          commit wires it in (`chainFollowUpOps`), and remove edits the wires
-//                          (`chainEdit.ts`). `order` says where a new one joins.
+//                          (`chainEdit.ts`). A new one joins on top; the wires are the order.
 //
 // What is left here is adding and removing, which the agent, the camera and the boot hooks call.
 // The Constraints card draws its rows from the wires (`stackTree.ts`) and moves and mutes through
@@ -25,11 +25,7 @@ import type { Op } from '../core/dag/types';
 import { removeStepOps } from '../core/dag/chainEdit';
 import { getNodeType } from '../core/dag/registry';
 import type { ParamOption } from '../nodes/paramWidget';
-import {
-  relationalPoseStackForTarget,
-  isRelationalPoseNode,
-  nextConstraintOrder,
-} from './nodeConstraints';
+import { relationalPoseStackForTarget, isRelationalPoseNode } from './nodeConstraints';
 import { AIMABLE_LIGHT_KINDS, lightAimOps } from './lightAim';
 import { lightKindOf } from './lightNode';
 import { linkIntoActiveCollection } from './collections';
@@ -151,9 +147,9 @@ export function characterPartOptions(state: DagState, constraintId: string): Par
   return characterNodeNames(state, aimNode).map((name) => ({ value: name, label: name }));
 }
 
-/** Add a constraint to the TOP of `targetId`'s stack: a new edge-less node carrying the
- *  `target` + an `order` above every current member. No wiring — that is the whole
- *  point of the species. Returns null if the target is unknown. */
+/** Add a constraint to the TOP of `targetId`'s stack: a new node naming its `target`, which the
+ *  commit wires onto the top of the object's chain (`chainFollowUpOps`, #1811). Returns null if
+ *  the target is unknown. */
 export function buildAddConstraintOps(
   state: DagState,
   targetId: string,
@@ -181,12 +177,8 @@ export function buildAddConstraintOps(
         type: 'addNode',
         nodeId: constraintId,
         nodeType: constraintType,
-        // #317 — the top-of-stack rule now has ONE home (`nextConstraintOrder`), shared
-        // with the sidecar creation sites (camera look-at, studio lights) so every road
-        // that adds a constraint lands it on top the same way. Pose twin of nextDriverOrder.
         params: {
           target: targetId,
-          order: nextConstraintOrder(state.nodes, targetId),
           ...(pointee ? { [addableConstraint(constraintType)?.pointer ?? '']: pointee } : {}),
         },
       },

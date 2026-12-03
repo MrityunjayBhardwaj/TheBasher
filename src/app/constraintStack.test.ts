@@ -51,7 +51,8 @@ describe('constraintStack — add (edge-less)', () => {
     const { state, ids } = withConstraints(3);
     const stack = constraintStackForTarget(state.nodes, BOX_ID);
     expect(stack.map((m) => m.nodeId)).toEqual(ids);
-    expect(stack.map((m) => m.order)).toEqual([0, 1, 2]);
+    // #1811 — by the wires alone: the new node carries no `order` to say otherwise.
+    for (const id of ids) expect('order' in (state.nodes[id].params as object)).toBe(false);
   });
 
   it('returns null for an unknown target', () => {

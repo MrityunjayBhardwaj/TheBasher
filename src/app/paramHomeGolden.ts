@@ -181,7 +181,7 @@ export const GOLDEN_PARAM_HOMES: Readonly<Record<string, string>> = {
   // APPENDED at #1802 — Fit's Vector mode: the mode and the four per-axis ranges.
   Fit: '[] inMin=(unrouted) inMax=(unrouted) outMin=(unrouted) outMax=(unrouted) clamp=(unrouted) dataType=(unrouted) inMinVector=(unrouted) inMaxVector=(unrouted) outMinVector=(unrouted) outMaxVector=(unrouted)',
   FollowPath:
-    '[constraint,driver,stack] name=(unrouted) target=(unrouted) curve=(unrouted) evalTime=(unrouted) offset=(unrouted) mute=(unrouted) order=(unrouted)',
+    '[constraint,driver,stack] name=(unrouted) target=(unrouted) curve=(unrouted) evalTime=(unrouted) offset=(unrouted) mute=(unrouted)',
   GltfAsset:
     '[mesh,driver,material] assetRef=mesh nodeNameMap=(unrouted) childHierarchy=(unrouted) skins=(unrouted) suppressedChildren=(unrouted) keyByGltfNodeIndex=(unrouted)',
   GltfData:
@@ -302,7 +302,7 @@ export const GOLDEN_PARAM_HOMES: Readonly<Record<string, string>> = {
   TimeSource: '[]',
   Track: '[layout] name=layout strips=(unrouted) order=(unrouted) mute=(unrouted) solo=(unrouted)',
   TrackTo:
-    '[constraint,driver,stack] name=(unrouted) target=(unrouted) aimNode=(unrouted) aimBone=(unrouted) aimPoint=(unrouted) aimSpace=(unrouted) up=(unrouted) roll=(unrouted) mute=(unrouted) order=(unrouted)',
+    '[constraint,driver,stack] name=(unrouted) target=(unrouted) aimNode=(unrouted) aimBone=(unrouted) aimPoint=(unrouted) aimSpace=(unrouted) up=(unrouted) roll=(unrouted) mute=(unrouted)',
   Transform: '[transform,constraint,driver] position=transform rotation=transform scale=transform',
   TransformClip:
     '[animate] name=(unrouted) duration=(unrouted) loop=(unrouted) keyframes=(unrouted)',
@@ -504,4 +504,7 @@ export const GOLDEN_PARAM_HOMES: Readonly<Record<string, string>> = {
 //   types 104 · routed 147 - 1 = 146 · unrouted 283
 // #1718 adds ComfyUIWorkflow's `madeFrom`, unrouted like `lastGoodFrame` (the run road writes it):
 //   types 104 · routed 146 · unrouted 283 + 1 = 284
-export const GOLDEN_TOTALS = { types: 104, routed: 146, unrouted: 284 } as const;
+// #1811 retires the constraint `order` on TrackTo and FollowPath, both unrouted (the wires are the
+// order now):
+//   types 104 · routed 146 · unrouted 284 − 2 = 282
+export const GOLDEN_TOTALS = { types: 104, routed: 146, unrouted: 282 } as const;

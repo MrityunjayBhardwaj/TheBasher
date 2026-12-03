@@ -56,8 +56,6 @@ export const TrackToParams = z.object({
   roll: z.number().default(0),
   /** Bypass — a muted constraint contributes nothing (the constraint stack). */
   mute: z.boolean().default(false),
-  /** Where a new step joins its object's chain. Once it is on the chain, the wires are the order. */
-  order: z.number().default(0),
 });
 export type TrackToParams = z.infer<typeof TrackToParams>;
 
@@ -131,7 +129,6 @@ export const TrackToNode: NodeDefinition<TrackToParams, TrackToConstraintValue> 
       up: params.up,
       roll: params.roll,
       mute: params.mute,
-      order: params.order,
     };
   },
 };

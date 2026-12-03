@@ -32,7 +32,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 // "Now make it a dolly instead" is the ordinary second thing a director says. Two
 // Follow-Paths on one camera is not two paths — both write the POSITION band, the
-// fold is last-writer-wins by `order`, and the loser is still drawn in the
+// fold is last-writer-wins up the chain, and the loser is still drawn in the
 // constraint panel: a displayed-≠-rendered split ([[V446]]/H40), authored by a
 // road that looked like it worked. So an existing Follow-Path on this camera has
 // its `curve` re-pointed at the new Object, and an existing Track-To its
@@ -81,7 +81,7 @@ import type { ClosureSet, ClosureSpec } from '../../closure/types';
 import type { DagState } from '../../../core/dag/state';
 import type { NodeId, Op } from '../../../core/dag/types';
 import { isCameraNode } from '../../../app/cameraNode';
-import { nextConstraintOrder } from '../../../app/nodeConstraints';
+import { addStepOps, readChain } from '../../../core/dag/chainEdit';
 import { liveConstraintOfType } from '../../../app/constraintStack';
 import { linkIntoActiveCollection } from '../../../app/collections';
 
@@ -286,28 +286,33 @@ export const cameraTrajectoryMutator: MutatorDefinition<CameraTrajectorySpec> = 
       ops.push({ type: 'setParam', nodeId: follow, paramPath: 'curve', value: objectId });
       ops.push({ type: 'setParam', nodeId: follow, paramPath: 'evalTime', value: spec.evalTime });
     } else {
-      ops.push({
-        type: 'addNode',
-        nodeId: `${objectId}_follow`,
-        nodeType: 'FollowPath',
-        params: {
-          name: `${spec.name} follow`,
-          target: spec.cameraId,
-          curve: objectId,
-          evalTime: spec.evalTime,
-          // On top of whatever stack the camera already carries, the way every other
-          // road that adds a constraint lands one (#317).
-          // #1813 — below the camera's aim when it has one, so it aims from the path. Every other
-          // road lands a new constraint on top, as Blender does; this builder alone is asked for a
-          // camera that flies the path while looking at something.
-          order: track
-            ? Number((state.nodes[track].params as { order?: unknown }).order ?? 0) - 1
-            : nextConstraintOrder(
-                state.nodes as unknown as Readonly<Record<string, { type: string }>>,
-                spec.cameraId,
-              ),
-        },
-      });
+      const followId = `${objectId}_follow`;
+      const followParams = {
+        name: `${spec.name} follow`,
+        curve: objectId,
+        evalTime: spec.evalTime,
+      };
+      // #1813, #1811 — below the camera's aim when it has one, so it aims from the path: wired
+      // there, just under the aim. Every other road lands a new constraint on top, as Blender
+      // does; this builder alone is asked for a camera that flies the path while looking at
+      // something. With no aim, the commit puts it on top of whatever the camera carries.
+      const below = track
+        ? (readChain(state, spec.cameraId)?.steps.findIndex((s) => s.id === track) ?? -1)
+        : -1;
+      const wired =
+        below >= 0
+          ? addStepOps(state, spec.cameraId, followId, 'FollowPath', followParams, below)
+          : null;
+      ops.push(
+        ...(wired ?? [
+          {
+            type: 'addNode' as const,
+            nodeId: followId,
+            nodeType: 'FollowPath',
+            params: { ...followParams, target: spec.cameraId },
+          },
+        ]),
+      );
     }
 
     const aimParams =
@@ -327,16 +332,8 @@ export const cameraTrajectoryMutator: MutatorDefinition<CameraTrajectorySpec> = 
           name: `${spec.name} aim`,
           target: spec.cameraId,
           ...aimParams,
-          // Reads the count AFTER the Follow-Path above would have taken its slot,
-          // so the two land on adjacent rungs rather than both on the same one.
-          // They write different bands and never contend, but a stack that reads
-          // 0, 0 in the panel invites a director to reorder something that has no
-          // order.
-          order:
-            nextConstraintOrder(
-              state.nodes as unknown as Readonly<Record<string, { type: string }>>,
-              spec.cameraId,
-            ) + (follow ? 0 : 1),
+          // On top: the commit wires a new step onto the top of the camera's chain, after the
+          // Follow Path above when both are new, as it joins in node-table order (#1811).
         },
       });
     }

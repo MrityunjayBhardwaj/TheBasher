@@ -1,22 +1,22 @@
 // constrain / unconstrain Mutators — the constraint family's verbs (#353, Slice A of #331).
 //
-// "Point the camera at the cube", "make the camera follow the path". A constraint is an
-// EDGE-LESS pose operator: a node naming its `target` by param, ordered in the target's
-// stack by an `order` field (constraintStack.ts). So these emit no connect — add, re-point
-// and remove are field writes plus addNode/removeNode, like `addStrip`.
+// "Point the camera at the cube", "make the camera follow the path". A constraint is a step on
+// its target's chain, naming the target by param; a commit wires a new one onto the top of that
+// chain (`chainFollowUpOps`, #1811). So these emit no connect — add, re-point and remove are field
+// writes plus addNode/removeNode, like `addStrip`.
 //
 // THE KIND AXIS IS DERIVED. `type` is `z.enum` over ADDABLE_CONSTRAINTS — the panel's own
 // "+ Add" list — and the param each kind points WITH (`aimNode`, `curve`) and the test for
 // a usable pointee come from the same table. A new constraint kind joins that list and is
 // speakable here with no mutator change and no new catalogue bytes.
 //
-// ONE AUTHORITY FOR THE OPS. A fresh constraint is `buildAddConstraintOps` (top-of-stack
-// `order` via `nextConstraintOrder`), given a deterministic id so `build` stays pure; a
+// ONE AUTHORITY FOR THE OPS. A fresh constraint is `buildAddConstraintOps` (joins on top),
+// given a deterministic id so `build` stays pure; a
 // removal is `buildRemoveConstraintOps`. The panel and the voice cannot drift.
 //
 // A SECOND REQUEST RE-POINTS; IT DOES NOT STACK. The decision `mutator.camera.trajectory`
 // recorded (#774): two live Track-Tos on one object are not two aims — the fold is
-// last-writer-wins by `order`, and the loser is still drawn in the panel, a displayed ≠
+// last-writer-wins up the chain, and the loser is still drawn in the panel, a displayed ≠
 // rendered split. So a LIVE constraint of the same kind already on the target has its
 // pointer re-aimed. A muted one is not reused: re-pointing it would change nothing on
 // screen.

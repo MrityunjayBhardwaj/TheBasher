@@ -336,23 +336,23 @@ describe('a commit wires a constraint that names its object', () => {
     params: { target, up: [0, 1, 0], ...params },
   });
 
-  it('joins on top, by its order, on one undo', () => {
+  it('joins on top, on one undo', () => {
     let s = commit(cube(buildDefaultDagState(), 'a', [1, 0, 0]), [
-      addT('t2', 'a', { order: 2, aimPoint: [1, 5, 0] }),
+      addT('t2', 'a', { aimPoint: [1, 5, 0] }),
     ]);
-    s = commit(s, [addT('t1', 'a', { order: 1, aimPoint: [5, 0, 0] })]);
-    s = commit(s, [addT('t3', 'a', { order: 3, aimPoint: [1, 0, 5] })]);
-    expect(order(s)).toEqual(['t1', 't2', 't3']);
+    s = commit(s, [addT('t1', 'a', { aimPoint: [5, 0, 0] })]);
+    s = commit(s, [addT('t3', 'a', { aimPoint: [1, 0, 5] })]);
+    expect(order(s)).toEqual(['t2', 't1', 't3']);
     close(forward(matrix(s)), [0, 0, 1]);
     useDagStore.getState().undo();
-    expect(order(useDagStore.getState().state)).toEqual(['t1', 't2']);
+    expect(order(useDagStore.getState().state)).toEqual(['t2', 't1']);
     expect(useDagStore.getState().state.nodes.t3).toBeUndefined();
   });
 
-  it('a tie lands above what is there, as node-table order did', () => {
+  it('several in one commit join in node-table order, each on top of the one before', () => {
     let s = commit(cube(buildDefaultDagState(), 'a', [1, 0, 0]), [addT('t1', 'a')]);
-    s = commit(s, [addT('t2', 'a')]);
-    expect(order(s)).toEqual(['t1', 't2']);
+    s = commit(s, [addT('t3', 'a'), addT('t2', 'a')]);
+    expect(order(s)).toEqual(['t1', 't3', 't2']);
   });
 
   it('changing its object moves it between chains', () => {

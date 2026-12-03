@@ -39,7 +39,7 @@ function constrainedScene(): { state: DagState; targets: string[] } {
       type: 'addNode',
       nodeId: `n_tt_${i}`,
       nodeType: 'TrackTo',
-      params: { target: objId, aimNode: `n_aim_${i}`, order: 0 },
+      params: { target: objId, aimNode: `n_aim_${i}` },
     });
   }
   for (const op of ops) state = applyOp(state, op).next;
@@ -110,7 +110,7 @@ describe('#990 — one enumeration per node table, not one per target', () => {
       type: 'addNode',
       nodeId: 'n_tt_extra',
       nodeType: 'TrackTo',
-      params: { target: 'n_obj_0', aimNode: 'n_aim_1', order: 5 },
+      params: { target: 'n_obj_0', aimNode: 'n_aim_1' },
     }).next;
     const stack = relationalPoseStackForTarget(withSecond.nodes, 'n_obj_0', true);
     expect(stack.map((m) => m.nodeId)).toEqual(['n_tt_0', 'n_tt_extra']);
@@ -120,7 +120,7 @@ describe('#990 — one enumeration per node table, not one per target', () => {
     const { state } = constrainedScene();
     const a = relationalPoseStackForTarget(state.nodes, 'n_obj_0', true);
     expect(a).toHaveLength(1); // denominator: there IS something to mutate
-    a.push({ nodeId: 'intruder', type: 'TrackTo', order: 99, muted: false, params: {} });
+    a.push({ nodeId: 'intruder', type: 'TrackTo', muted: false, params: {} });
 
     const b = relationalPoseStackForTarget(state.nodes, 'n_obj_0', true);
     expect(b.map((m) => m.nodeId)).toEqual(['n_tt_0']);

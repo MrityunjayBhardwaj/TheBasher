@@ -125,7 +125,7 @@ test('the object RENDERS where the seam says the path is — offset + rotated + 
           type: 'addNode',
           nodeId: 'n_fp',
           nodeType: 'FollowPath',
-          params: { target: 'n_box', curve: cid, evalTime: 0.5, offset: 0, order: 0 },
+          params: { target: 'n_box', curve: cid, evalTime: 0.5, offset: 0 },
         },
       ],
       'user',
@@ -241,7 +241,7 @@ test('a keyframed evalTime flies the object along the path as the playhead moves
           type: 'addNode',
           nodeId: 'n_fp',
           nodeType: 'FollowPath',
-          params: { target: 'n_box', curve: cid, evalTime: 0, offset: 0, order: 0 },
+          params: { target: 'n_box', curve: cid, evalTime: 0, offset: 0 },
         },
         {
           type: 'addNode',

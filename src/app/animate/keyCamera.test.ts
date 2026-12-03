@@ -84,8 +84,8 @@ describe('#1763 — I on a camera keys its own transform and what aims it', () =
 
   it('only the winning Track-To is keyed', () => {
     const s = run(base(), [
-      trackTo('low', { aimPoint: [1, 0, 0], order: 0 }),
-      trackTo('top', { aimPoint: [2, 0, 0], order: 1 }),
+      trackTo('low', { aimPoint: [1, 0, 0] }),
+      trackTo('top', { aimPoint: [2, 0, 0] }),
     ]);
     const keys = keysOf(s);
     expect(keys['top.aimPoint']).toEqual([2, 0, 0]);

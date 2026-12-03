@@ -246,7 +246,8 @@ describe('a v30 file goes through the workflow-file step, then the layer-chain s
   it('the two steps are v30 → v31 and v31 → v32, in that order', () => {
     expect(WORKFLOW_FILES_FORMAT).toBe(31);
     expect(LAYER_CHAINS_FORMAT).toBe(32);
-    expect(PROJECT_FORMAT_VERSION).toBe(LAYER_CHAINS_FORMAT);
+    // #1811's v32 → v33 step comes after these two; the ladder still reaches past both.
+    expect(PROJECT_FORMAT_VERSION).toBeGreaterThanOrEqual(LAYER_CHAINS_FORMAT);
   });
 
   it('loads with the preset as a workflow file and the list as a chain, the AI layer reading the file’s output', async () => {

@@ -305,7 +305,7 @@ describe('dispatchApplyTransform (primitives)', () => {
       type: 'addNode',
       nodeId: 'n_track',
       nodeType: 'TrackTo',
-      params: { target: PRIM_ID, aimNode: PRIM_ID, order: 0 },
+      params: { target: PRIM_ID, aimNode: PRIM_ID },
     }).next;
 
     const storage = new MemoryStorage();

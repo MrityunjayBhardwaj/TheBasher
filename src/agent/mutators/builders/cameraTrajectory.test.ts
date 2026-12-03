@@ -13,6 +13,7 @@ import { buildDefaultDagState } from '../../../core/project/default';
 import { registerAllNodes } from '../../../nodes/registerAll';
 import type { DagState } from '../../../core/dag/state';
 import type { Op } from '../../../core/dag/types';
+import { chainFollowUpOps, readChain } from '../../../core/dag/chainEdit';
 
 type AddNodeOp = {
   type: 'addNode';
@@ -139,7 +140,7 @@ describe('#774 — a prompt becomes a wired, aimed camera trajectory', () => {
 
   it('a SECOND shot re-points the constraints it already has instead of stacking a rival', () => {
     // Two Follow-Paths on one camera both write the POSITION band; the fold is
-    // last-writer-wins by `order` and the loser still renders in the panel — a
+    // last-writer-wins up the chain and the loser still renders in the panel — a
     // displayed-≠-rendered split authored by a road that looked like it worked.
     const s0 = scene();
     const cam = cameraId(s0);
@@ -179,10 +180,11 @@ describe('#774 — a prompt becomes a wired, aimed camera trajectory', () => {
   // muted included, while `mutator.constrain` re-pointed the top live one. The ids below sort
   // the WRONG member first on purpose, so the old rule reds.
   describe('#1404 — it re-points the constraint the fold lets win', () => {
-    const withAims = (aims: { id: string; mute?: boolean; order: number }[]): DagState => {
+    /** Track-Tos on the camera, bottom first: each joins the top of its chain (#1811). */
+    const withAims = (aims: { id: string; mute?: boolean }[]): DagState => {
       let s = scene();
       for (const a of aims)
-        s = applyOp(s, {
+        s = committedApplyOp(s, {
           type: 'addNode',
           nodeId: a.id,
           nodeType: 'TrackTo',
@@ -190,7 +192,6 @@ describe('#774 — a prompt becomes a wired, aimed camera trajectory', () => {
             target: cameraId(s),
             aimNode: 'n_light',
             mute: a.mute ?? false,
-            order: a.order,
           },
         }).next;
       return s;
@@ -203,25 +204,19 @@ describe('#774 — a prompt becomes a wired, aimed camera trajectory', () => {
     it('a MUTED Track-To ON TOP of a live one: the live one is re-aimed', () => {
       // Muted on top, so "the top of the stack" alone would pick it: only skipping muted
       // members gets this right.
-      const s = withAims([
-        { id: 'a_aim_muted', mute: true, order: 1 },
-        { id: 'z_aim_live', order: 0 },
-      ]);
+      const s = withAims([{ id: 'z_aim_live' }, { id: 'a_aim_muted', mute: true }]);
       const ops = run(s, { cameraId: cameraId(s), subjectId: 'n_box', points: PATH });
       expect(aimed(ops)).toEqual(['z_aim_live']);
     });
 
     it('two LIVE Track-Tos: the top of the stack is re-aimed, not the one that loses the fold', () => {
-      const s = withAims([
-        { id: 'a_aim_bottom', order: 0 },
-        { id: 'z_aim_top', order: 5 },
-      ]);
+      const s = withAims([{ id: 'a_aim_bottom' }, { id: 'z_aim_top' }]);
       const ops = run(s, { cameraId: cameraId(s), subjectId: 'n_box', points: PATH });
       expect(aimed(ops)).toEqual(['z_aim_top']);
     });
 
     it('only a MUTED Track-To: a live one is added rather than re-aiming the bypassed one', () => {
-      const s = withAims([{ id: 'a_aim_muted', mute: true, order: 0 }]);
+      const s = withAims([{ id: 'a_aim_muted', mute: true }]);
       const ops = run(s, { cameraId: cameraId(s), subjectId: 'n_box', points: PATH });
       expect(aimed(ops)).toEqual([]);
       expect(ops.some((o) => o.type === 'addNode' && (o as AddNodeOp).nodeType === 'TrackTo')).toBe(
@@ -273,23 +268,30 @@ describe('#774 — a prompt becomes a wired, aimed camera trajectory', () => {
   it('puts the path below an aim the camera already carries, so it aims from the path', () => {
     const s0 = scene();
     const cam = cameraId(s0);
-    // An unrelated constraint already on the camera, at order 0.
-    const s1 = apply(s0, [
+    // An unrelated constraint already on the camera, wired on as a commit wires it: the batch, then
+    // what the commit owes the chains, once (`store.ts`).
+    const commit = (st: DagState, ops: Op[]) => {
+      const next = apply(st, ops);
+      return apply(next, chainFollowUpOps(st, next));
+    };
+    const s1 = commit(s0, [
       {
         type: 'addNode',
         nodeId: 'existing_aim',
         nodeType: 'TrackTo',
-        params: { target: cam, aimNode: 'n_box', order: 0 },
+        params: { target: cam, aimNode: 'n_box' },
       } as Op,
     ]);
     const ops = run(s1, { cameraId: cam, aimPoint: [0, 0, 0], points: PATH });
     const follow = ops
       .filter((o): o is AddNodeOp => o.type === 'addNode')
       .find((o) => o.nodeType === 'FollowPath')!;
-    expect(
-      (follow.params as { order: number }).order,
-      'the only road that lands a path below an aim; every other lands on top, as Blender',
-    ).toBeLessThan(0);
+    // #1811 — wired there by the builder, under the aim: the only road that lands a path below an
+    // aim; every other lands on top, as Blender does.
+    expect(readChain(commit(s1, ops), cam)!.steps.map((step) => step.id)).toEqual([
+      follow.nodeId,
+      'existing_aim',
+    ]);
     // ...and the Track-To already there was RE-POINTED rather than duplicated.
     expect(
       ops.filter((o) => o.type === 'addNode' && (o as AddNodeOp).nodeType === 'TrackTo'),

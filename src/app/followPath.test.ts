@@ -33,7 +33,6 @@ import {
   relationalPoseStackForTarget,
   constraintTargetSet,
   followPathTargetSet,
-  nextConstraintOrder,
   resolveConstraintPosition,
   resolveConstraintRotation,
 } from './nodeConstraints';
@@ -159,12 +158,12 @@ describe('FollowPath — band separation (the enumeration is shared, the coercio
   });
 
   it('both bands enumerate from ONE scan: a mixed stack keeps every member, in order', () => {
-    let state = buildFollowing({ order: 0 });
+    let state = buildFollowing();
     state = applyOp(state, {
       type: 'addNode',
       nodeId: 'n_tt',
       nodeType: 'TrackTo',
-      params: { target: BOX_ID, aimNode: '', aimPoint: [1, 0, 0], up: [0, 1, 0], order: 1 },
+      params: { target: BOX_ID, aimNode: '', aimPoint: [1, 0, 0], up: [0, 1, 0] },
     }).next;
     // The whole stack (what the panel renders) — both bands, bottom → top.
     expect(relationalPoseStackForTarget(state.nodes, BOX_ID).map((m) => m.type)).toEqual([
@@ -206,17 +205,18 @@ describe('FollowPath — band separation (the enumeration is shared, the coercio
     expect(followPathTargetSet(muted.nodes).has(BOX_ID)).toBe(false);
   });
 
-  it('nextConstraintOrder counts BOTH bands — a new member never ties with the other band', () => {
-    let state = buildFollowing({ order: 0 });
-    // A Track-To added next must land ABOVE the Follow-Path, not tie with it at 0.
-    expect(nextConstraintOrder(state.nodes, BOX_ID)).toBe(1);
+  it('a new member joins on top of the other band too (#1811: one chain, one order)', () => {
+    let state = buildFollowing();
     state = applyOp(state, {
       type: 'addNode',
       nodeId: 'n_tt',
       nodeType: 'TrackTo',
-      params: { target: BOX_ID, order: nextConstraintOrder(state.nodes, BOX_ID) },
+      params: { target: BOX_ID },
     }).next;
-    expect(nextConstraintOrder(state.nodes, BOX_ID)).toBe(2);
+    expect(relationalPoseStackForTarget(state.nodes, BOX_ID, true).map((m) => m.nodeId)).toEqual([
+      FP_ID,
+      'n_tt',
+    ]);
   });
 });
 
@@ -290,13 +290,13 @@ describe('FollowPath — the position fold', () => {
   });
 
   it('LAST-WRITER-WINS: the top member owns the position', () => {
-    let state = buildFollowing({ evalTime: 0, order: 0 });
-    state = addFollowPath(state, { evalTime: 1, order: 1 }, 'n_fp2');
+    let state = buildFollowing({ evalTime: 0 });
+    state = addFollowPath(state, { evalTime: 1 }, 'n_fp2');
     const p = resolveConstraintPosition(state, BOX_ID, ctxAt(0))!;
-    expect(dist(p, [12, 0, 0])).toBeLessThan(1e-6); // the order:1 member, not order:0
+    expect(dist(p, [12, 0, 0])).toBeLessThan(1e-6); // the member on top, not the one below
     // ...and a degenerate TOP member falls through to the one below, like a muted one.
-    let fallthrough = buildFollowing({ evalTime: 0, order: 0 });
-    fallthrough = addFollowPath(fallthrough, { curve: '', order: 1 }, 'n_fp2');
+    let fallthrough = buildFollowing({ evalTime: 0 });
+    fallthrough = addFollowPath(fallthrough, { curve: '' }, 'n_fp2');
     expect(resolveConstraintPosition(fallthrough, BOX_ID, ctxAt(0))).toEqual([0, 0, 0]);
   });
 });
@@ -394,7 +394,6 @@ describe('FollowPath — the CAMERA road (the headline, and its own resolver)', 
     let state = addFollowPath(addCurve(cameraOnPath(buildDefaultDagState())), {
       target: 'n_camera',
       evalTime: 1,
-      order: 0,
     });
     state = applyOp(state, {
       type: 'setParam',
@@ -406,7 +405,7 @@ describe('FollowPath — the CAMERA road (the headline, and its own resolver)', 
       type: 'addNode',
       nodeId: 'n_tt',
       nodeType: 'TrackTo',
-      params: { target: 'n_camera', aimNode: BOX_ID, up: [0, 1, 0], order: 1 },
+      params: { target: 'n_camera', aimNode: BOX_ID, up: [0, 1, 0] },
     }).next;
 
     const pose = resolveCameraPoseAt(state, 'n_camera', 0)!;
@@ -456,7 +455,7 @@ describe('FollowPath — the aim origin (rotation reads what position writes)', 
     // The box follows to the path's end [12,0,0] and tracks a target at [12,0,12].
     // From the FOLLOWED position the aim is straight +Z. From the AUTHORED position
     // (the default [0,0,0]-ish) it would be a diagonal — wrong by the whole path.
-    let state = buildFollowing({ evalTime: 1, order: 0 });
+    let state = buildFollowing({ evalTime: 1 });
     state = applyOp(state, {
       type: 'addNode',
       nodeId: 'n_aim',
@@ -472,7 +471,7 @@ describe('FollowPath — the aim origin (rotation reads what position writes)', 
       type: 'addNode',
       nodeId: 'n_tt',
       nodeType: 'TrackTo',
-      params: { target: BOX_ID, aimNode: 'n_aim', up: [0, 1, 0], order: 1 },
+      params: { target: BOX_ID, aimNode: 'n_aim', up: [0, 1, 0] },
     }).next;
 
     const rot = resolveConstraintRotation(state, BOX_ID, ctxAt(0))!;
