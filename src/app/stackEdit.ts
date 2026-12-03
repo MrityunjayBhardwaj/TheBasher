@@ -21,6 +21,12 @@
 // The dry run (`assertCommits`) asks what the commit doors will ask, so a loop, a wrong wire type or
 // a shape change inside a template is refused here with the doors' own words, not at dispatch.
 //
+// A duplicate (#1894 S2) is an add of the same type on top of the row, applied right after it, as
+// Blender's modifier Duplicate does: its params are copied, and every input other than its spine
+// reads what the row's does, so a copy of an Armature deforms by the same rig rather than a copy of
+// it. A constraint step's copy keeps the step's influence; keys, which live off the graph, are not
+// copied.
+//
 // Constraint steps go through `chainEdit.ts`, which owns their blend and their bottom. Moving one
 // inside its stack needs nothing of it: a blended row just has two input wires.
 //
@@ -29,7 +35,7 @@
 
 import { inputsOfNode } from '../core/dag/instanceSockets';
 import type { z } from 'zod';
-import { addStepOps, readChain, removeStepOps } from '../core/dag/chainEdit';
+import { addStepOps, readChain, removeStepOps, setInfluenceOps } from '../core/dag/chainEdit';
 import { bypassParamOf } from '../core/dag/chainBypass';
 import { findNewDanglingIdRef } from '../core/dag/idRefSweep';
 import { applyOps, GraphRefusal } from '../core/dag/ops';
@@ -77,7 +83,9 @@ export type StackEdit =
       readonly to: number;
     }
   | { readonly kind: 'mute'; readonly row: string }
-  | { readonly kind: 'makeUnique'; readonly row: string };
+  | { readonly kind: 'makeUnique'; readonly row: string }
+  /** A copy of the row, as `nodeId`, on top of it: applied right after it (#1894 S2). */
+  | { readonly kind: 'duplicate'; readonly row: string; readonly nodeId: string };
 
 export type StackEditPlan =
   | { readonly ok: true; readonly ops: Op[] }
@@ -376,6 +384,59 @@ function addOps(state: DagState, output: NodeRef, edit: Extract<StackEdit, { kin
   return [add, ...landOps(working, output, { id: edit.nodeId, exit }, edit.place)];
 }
 
+/** A copy of a row on top of it: same type and params, and the same reads off its spine. */
+function duplicateOps(
+  state: DagState,
+  output: NodeRef,
+  places: ReadonlyMap<string, Place>,
+  edit: Extract<StackEdit, { kind: 'duplicate' }>,
+): Op[] {
+  const place = placeOf(places, edit.row);
+  if (place.row.kind === 'same') {
+    refuse(`"${place.row.nodeId}" is shown in full elsewhere; duplicate it there`);
+  }
+  const row = nodeRowOf(place);
+  if (row.nodeType === 'OwnWorld') {
+    refuse(`"${row.nodeId}" is the bottom of a constraint chain; a chain has one`);
+  }
+  const def = getNodeType(row.nodeType) ?? refuse(`there is no node type "${row.nodeType}"`);
+  if (def.outputs.world && !def.worldStep) {
+    refuse(
+      `a copy of "${row.nodeId}" goes in through Duplicate, which also puts it in a collection`,
+    );
+  }
+  if (state.nodes[edit.nodeId]) refuse(`"${edit.nodeId}" is already a node`);
+  const original = state.nodes[row.nodeId];
+  const params = structuredClone(original.params ?? {}) as Record<string, unknown>;
+  const added = addOps(state, output, {
+    kind: 'add',
+    nodeId: edit.nodeId,
+    nodeType: row.nodeType,
+    params,
+    place: { above: edit.row },
+  });
+  if (def.worldStep) {
+    // The chain owns a step's wires; what the copy adds is the influence, when the row has one.
+    const factor = row.blend?.factor;
+    const holder = factor ? state.nodes[factor.node] : undefined;
+    const value = (holder?.params as { value?: unknown } | undefined)?.value;
+    const object = (params as { target?: string }).target;
+    if (holder?.type !== 'Value' || typeof value !== 'number' || !object) return added;
+    const working = applyOps(state, added).next;
+    return [...added, ...(setInfluenceOps(working, object, edit.nodeId, value) ?? [])];
+  }
+  // Every input but the spine reads what the row's reads (a list keeps its order).
+  const spine = mainInputOfType(row.nodeType);
+  const reads: Op[] = [];
+  for (const [socket, ref] of Object.entries(original.inputs)) {
+    if (socket === spine || ref === undefined) continue;
+    for (const from of Array.isArray(ref) ? ref : [ref]) {
+      reads.push({ type: 'connect', from, to: { node: edit.nodeId, socket } });
+    }
+  }
+  return [...added, ...reads];
+}
+
 function deleteOps(state: DagState, places: ReadonlyMap<string, Place>, key: string): Op[] {
   const place = placeOf(places, key);
   const below = place.run[place.index + 1];
@@ -644,6 +705,8 @@ function opsOf(state: DagState, output: NodeRef, edit: StackEdit): Op[] {
       return muteOps(state, places, edit.row);
     case 'makeUnique':
       return makeUniqueOps(state, places, edit.row);
+    case 'duplicate':
+      return duplicateOps(state, output, places, edit);
   }
 }
 
