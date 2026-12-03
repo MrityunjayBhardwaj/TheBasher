@@ -32,7 +32,7 @@ const click = (id: string) => {
   act(() => target.click());
 };
 
-/** Selects a node, as a click on its row does. */
+/** Selects a node, as a click on its row does: the row's toolbar and settings follow it. */
 const pick = (nodeId: string) => act(() => useSelectionStore.getState().select(nodeId));
 
 function show(output: NodeRef, state: DagState = m.state) {
@@ -58,9 +58,11 @@ describe('reading the Crate', () => {
     for (const id of ['mirror', 'array', 'bevel', 'blend', 'aimA', 'aimB', 'follow', m.lag]) {
       expect(el(`s-row-${id}`), id).not.toBeNull();
     }
-    expect(el('s-row-blend')?.textContent).toContain('[3 inputs]');
+    pick('blend');
+    expect(el('s-settings-type-blend')?.textContent).toContain('3 inputs');
     expect(el('s-overridden-blend-factor')?.textContent).toBe('factor 0.5 → overridden by input');
-    expect(el(`s-row-${m.lag}`)?.textContent).toContain('3 instances');
+    pick(m.lag);
+    expect(el(`s-settings-type-${m.lag}`)?.textContent).toContain('3 instances');
     expect(el('s-same-blend:bMatrix/follow')?.textContent).toContain('Follow Path = same node');
   });
 
@@ -81,7 +83,8 @@ describe('reading the Crate', () => {
 
   it('a blended step reads as one row with its influence', () => {
     show(m.barrel);
-    expect(el('s-influence-barrelAim')?.textContent).toContain('influence 0.5');
+    // Quiet: the row says only what is not its default. The step's own settings edit it.
+    expect(el('s-badge-barrelAim')?.textContent).toBe('0.5');
     expect(el('s-row-barrelAim_influence_out')).toBeNull();
   });
 
@@ -101,12 +104,14 @@ describe('what the stack reaches through a name', () => {
     const railRow = container.querySelector(`[data-row-key="${rail}"]`) as HTMLElement;
     const curveRow = container.querySelector(`[data-row-key="${curve}"]`) as HTMLElement;
     expect(railRow.getAttribute('draggable')).toBe('false');
+    pick(curve); // selected, and still no edits: it is edited on its own object
     expect(curveRow.querySelector('[data-testid^="s-remove-"]')).toBeNull();
     expect(curveRow.querySelector('[data-testid^="s-up-"]')).toBeNull();
     const goTo = railRow.querySelector('[data-testid^="s-goto-"]') as HTMLElement;
     act(() => goTo.click());
     expect(useSelectionStore.getState().selectedNodeId).toBe(rail);
     // What the Crate owns keeps its edits.
+    pick('mirror');
     expect(el('s-row-mirror')?.querySelector('[data-testid="s-remove-mirror"]')).not.toBeNull();
   });
 });
@@ -122,6 +127,7 @@ describe('editing through the panel', () => {
   it('a refused edit says why and changes nothing', () => {
     show(m.crate);
     const before = dag();
+    pick('follow');
     click('s-remove-follow');
     expect(el('s-notice')?.textContent).toMatch(/also read by aimB/);
     expect(dag()).toBe(before);
@@ -138,8 +144,34 @@ describe('editing through the panel', () => {
     expect(lane).toEqual(['mirror', 'array', 'bevel', box]);
     // Mirror (last applied) sits at the top: it cannot move further up. Box (the base) at the
     // bottom: it cannot move further down.
+    pick('mirror');
     expect((el('s-up-mirror') as HTMLButtonElement).disabled).toBe(true);
+    pick(box);
     expect((el(`s-down-${box}`) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('▼ moves a row earlier in apply order, by one undo', () => {
+    show(m.crate);
+    // Mirror is on top (the output); ▼ moves it one place earlier in apply order.
+    pick('mirror');
+    click('s-down-mirror');
+    expect((dag().nodes[m.crate.node].inputs.data as NodeRef).node).toBe('array');
+    expect((dag().nodes.array.inputs.target as NodeRef).node).toBe('mirror');
+    act(() => useDagStore.getState().undo());
+    expect((dag().nodes[m.crate.node].inputs.data as NodeRef).node).toBe('mirror');
+  });
+
+  it('+ offers what fits on top of the row, and adds the one picked, leaving the selection', () => {
+    show(m.crate);
+    pick('remap');
+    click('s-add-remap');
+    expect(el('s-offer-Clamp')).not.toBeNull();
+    expect(el('s-offer-BoxData')).toBeNull(); // no main input: it can't sit on a row
+    click('s-offer-Clamp');
+    const added = (dag().nodes[m.lag].inputs.in as NodeRef).node;
+    expect(dag().nodes[added].type).toBe('Clamp');
+    expect((dag().nodes[added].inputs.in as NodeRef).node).toBe('remap');
+    expect(useSelectionStore.getState().selectedNodeId).toBe('remap');
   });
 
   it('deleting the selected row, however deep, leaves the selection on the stack, not on nothing', () => {
@@ -150,27 +182,19 @@ describe('editing through the panel', () => {
     expect(useSelectionStore.getState().selectedNodeId).toBe(m.crate.node);
   });
 
-  it('▼ moves a row earlier in apply order, by one undo', () => {
+  it('duplicate puts a copy on top of the row and selects it, by one undo', () => {
     show(m.crate);
-    // Mirror is on top (the output); ▼ moves it one place earlier in apply order.
-    click('s-down-mirror');
-    expect((dag().nodes[m.crate.node].inputs.data as NodeRef).node).toBe('array');
-    expect((dag().nodes.array.inputs.target as NodeRef).node).toBe('mirror');
+    pick('array');
+    click('s-duplicate-array');
+    const copy = (dag().nodes.mirror.inputs.target as NodeRef).node;
+    expect(copy).not.toBe('array');
+    expect(dag().nodes[copy].type).toBe('ArrayModifier');
+    expect(dag().nodes[copy].params).toEqual(dag().nodes.array.params);
+    expect((dag().nodes[copy].inputs.target as NodeRef).node).toBe('array');
+    expect(useSelectionStore.getState().selectedNodeId).toBe(copy);
+    expect(el(`s-toolbar-${copy}`)).not.toBeNull(); // the toolbar follows the selection
     act(() => useDagStore.getState().undo());
-    expect((dag().nodes[m.crate.node].inputs.data as NodeRef).node).toBe('mirror');
-  });
-
-  it('+ offers what fits on top of the row, and adds the one picked, leaving the selection', () => {
-    show(m.crate);
-    act(() => useSelectionStore.getState().select(m.crate.node));
-    click('s-add-remap');
-    expect(el('s-offer-Clamp')).not.toBeNull();
-    expect(el('s-offer-BoxData')).toBeNull(); // no main input: it can't sit on a row
-    click('s-offer-Clamp');
-    const added = (dag().nodes[m.lag].inputs.in as NodeRef).node;
-    expect(dag().nodes[added].type).toBe('Clamp');
-    expect((dag().nodes[added].inputs.in as NodeRef).node).toBe('remap');
-    expect(useSelectionStore.getState().selectedNodeId).toBe(m.crate.node);
+    expect((dag().nodes.mirror.inputs.target as NodeRef).node).toBe('array');
   });
 
   it('dragging a row onto another moves it there', () => {
@@ -200,5 +224,38 @@ describe('editing through the panel', () => {
     click(`s-route-down-${scene.node}:children[0]`);
     const after = (dag().nodes[scene.node].inputs.children as NodeRef[]).map((r) => r.node);
     expect(after).toEqual([before[1], before[0], ...before.slice(2)]);
+  });
+});
+
+describe('quiet rows (#1894 S2)', () => {
+  it('only the selected row has the toolbar; every row keeps its eye', () => {
+    show(m.crate);
+    expect(container.querySelectorAll('[data-testid^="s-toolbar-"]').length).toBe(0);
+    expect(el('s-mute-mirror')).not.toBeNull();
+    expect(el('s-mute-array')).not.toBeNull();
+    pick('array');
+    const bars = [...container.querySelectorAll('[data-testid^="s-toolbar-"]')];
+    expect(bars.map((b) => b.getAttribute('data-testid'))).toEqual(['s-toolbar-array']);
+    for (const edit of ['up', 'down', 'add', 'duplicate', 'remove']) {
+      expect(el(`s-${edit}-array`), edit).not.toBeNull();
+      expect(el(`s-${edit}-mirror`), edit).toBeNull();
+    }
+  });
+
+  it('a row reads as its icon and name, with a badge only off the default', () => {
+    show(m.crate);
+    expect(el('s-row-mirror')?.textContent).toBe('◇Mirror Modifier●');
+    expect(el('s-badge-mirror')).toBeNull();
+    expect(el('s-icon-aimA')?.textContent).toBe('⌖');
+  });
+
+  it("the settings under the list are the selected row's, and absent with no row selected", () => {
+    show(m.crate);
+    expect(el('s-settings')).toBeNull();
+    expect(el('s-overridden-blend-factor')).toBeNull();
+    pick('blend');
+    expect(el('s-settings')).not.toBeNull();
+    expect(container.querySelectorAll('[data-testid^="s-settings-type-"]').length).toBe(1);
+    expect(el('s-settings-type-blend')).not.toBeNull();
   });
 });

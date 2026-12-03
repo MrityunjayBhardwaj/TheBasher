@@ -1,7 +1,7 @@
 // #1818 — reaching the Modifiers, Material and Constraints cards, which the one stack panel draws.
 //
 // A row is still `<prefix>-row-<nodeId>`, and its mute, ▲, ▼ and ✕ are still `<prefix>-mute-<id>`,
-// `-up-`, `-down-` and `-remove-`. Two things moved: the card is `<prefix>-panel`, and adding is two
+// `-up-`, `-down-` and `-remove-` (▲ ▼ + ⧉ ✕ only on the selected row since #1894 S2). Two things moved: the card is `<prefix>-panel`, and adding is two
 // clicks, "+ add" and then the offer, as the panel's menu reads. The top row is applied last
 // (2026-11-13), so ▲ is "applied later" and ▼ "applied earlier".
 //
@@ -23,17 +23,23 @@ export async function addFromCard(page: Page, prefix: string, type: string): Pro
 }
 
 /**
- * Clicks one of a row's edits (`remove`, `up`, `down`, `add`), which stay hidden until a person
- * points at the row: hover the `nth` row the card draws, top to bottom, then click it there.
+ * Selects a row the way a person does, by clicking its name. The edits (▲ ▼ + ⧉ ✕) are the
+ * selected row's toolbar alone (#1894 S2), so a row must be selected before they can be clicked,
+ * and the card must still be there once it is.
  */
+export async function selectRow(row: Locator): Promise<void> {
+  await row.locator('button').first().click();
+}
+
+/** Clicks one of the `nth` row's edits (`remove`, `up`, `down`, `add`, `duplicate`), top to bottom. */
 export async function clickRowEdit(
   card: Locator,
   prefix: string,
-  edit: 'remove' | 'up' | 'down' | 'add',
+  edit: 'remove' | 'up' | 'down' | 'add' | 'duplicate',
   nth = 0,
 ): Promise<void> {
   const row = card.locator(`[data-testid^="${prefix}-row-"]`).nth(nth);
-  await row.hover();
+  await selectRow(row);
   await row.locator(`[data-testid^="${prefix}-${edit}-"]`).click();
 }
 

@@ -10,8 +10,13 @@
 //   - a "same as" row jumps to the node's full row, opening what it sits in;
 //   - a template opens in place, and says that an edit inside reaches every instance;
 //   - a row shows its mute when its type has one, and any param a wired input overrides;
-//   - add, delete, move, drag into or out of a group, reorder a list's routes, mute and make
-//     unique each run one edit, and a refused edit says why on the panel.
+//   - add, delete, duplicate, move, drag into or out of a group, reorder a list's routes, mute and
+//     make unique each run one edit, and a refused edit says why on the panel;
+//   - rows are quiet (#1894 S2, the layout #1805 describes): an icon, the name, a badge only for an
+//     amount or mode that is not its default, and the eye. The edits (up, down, add, duplicate,
+//     delete) are a toolbar on the selected row alone, and what the selected row holds that its
+//     own settings don't (its type, what else reads it, exposed and overridden params) is drawn
+//     under the list.
 //
 // It grew out of `OperatorStackRows.tsx` (#312), the shared row the four stacks had: the same look
 // and buttons, over a tree instead of a list. #1818 moved all four onto it and removed those rows:
@@ -40,6 +45,7 @@ import {
   rowView,
   stackObjectOf,
   type Offer,
+  type RowView,
 } from './stackPanelModel';
 import { stackOf, type StackGroup, type StackNodeRow, type StackRow } from './stackTree';
 import { uiEvaluatorCache } from './uiEvaluatorCache';
@@ -153,6 +159,8 @@ export function StackPanel({
   }, [focus]);
 
   const p = testIdPrefix;
+  // The selected row's read, caught while the list draws, so its settings can go under the list.
+  let picked: { row: StackNodeRow; view: RowView } | null = null;
 
   function run(edit: StackEdit, what: string) {
     const now = useDagStore.getState().state;
@@ -188,6 +196,13 @@ export function StackPanel({
     // The selection stays where it is, as the old stacks' "+ Add" leaves it: selecting the new
     // node would move the inspector to it, and the panel out from under the person's hand.
     run({ kind: 'add', nodeId, nodeType: type, place: menu.place }, 'stack: add');
+  }
+
+  /** A copy of the row on top of it, which becomes the selection, as Blender's Duplicate does. */
+  function duplicate(row: StackNodeRow) {
+    const nodeId = freshId(useDagStore.getState().state, row.nodeType);
+    run({ kind: 'duplicate', row: row.key, nodeId }, 'stack: duplicate');
+    if (useDagStore.getState().state.nodes[nodeId]) select(nodeId);
   }
 
   /** Shows a node's full row: opens every group it sits in, selects it and scrolls to it. */
@@ -330,6 +345,7 @@ export function StackPanel({
     const read = rowView(state, row, ctx, uiEvaluatorCache);
     const view = labelOf ? { ...read, name: labelOf(state, row.nodeId) } : read;
     const active = row.nodeId === selectedNodeId;
+    if (active && !picked) picked = { row, view };
     const empty = emptySockets(state, row);
     const inside = row.template ? isOpen(insideKey(row), false) : false;
     const addAt = `${row.key}:above`;
@@ -349,6 +365,9 @@ export function StackPanel({
             active ? 'border-accent bg-bg-2' : 'border-border'
           }`}
         >
+          <span data-testid={`${p}-icon-${row.key}`} aria-hidden className="w-3 text-fg-dim">
+            {view.icon}
+          </span>
           <button
             type="button"
             onClick={() => select(row.nodeId)}
@@ -356,9 +375,15 @@ export function StackPanel({
             title={`${view.name} · ${view.type}`}
           >
             {view.name}
-            {view.name !== view.type ? <span className="text-fg-dim"> · {view.type}</span> : null}
-            {view.tag ? <span className="text-fg-dim"> [{view.tag}]</span> : null}
           </button>
+          {view.badge ? (
+            <span
+              data-testid={`${p}-badge-${row.key}`}
+              className="shrink-0 rounded bg-bg-2 px-1 text-fg-dim"
+            >
+              {view.badge}
+            </span>
+          ) : null}
           {named === row.nodeId ? (
             <button
               type="button"
@@ -370,24 +395,10 @@ export function StackPanel({
               go to
             </button>
           ) : null}
-          {editable && view.muted !== null ? (
-            <button
-              type="button"
-              data-testid={`${p}-mute-${row.key}`}
-              aria-pressed={view.muted}
-              className={BTN}
-              title={view.muted ? 'Un-mute (re-enable)' : 'Mute (bypass)'}
-              onClick={() => run({ kind: 'mute', row: row.key }, 'stack: mute')}
-            >
-              {view.muted ? '◌' : '●'}
-            </button>
-          ) : null}
-          {/* The edits stay out of the way until a person points at the row or selects it, and a
-              row this stack only reaches by a name has none: it is edited on its own object. */}
-          {editable ? (
-            <span
-              className={`items-center gap-1 ${active ? 'flex' : 'hidden group-hover:flex group-focus-within:flex'}`}
-            >
+          {/* The edits are the selected row's toolbar, and only its: a row this stack only reaches
+              by a name has none, since it is edited on its own object. */}
+          {editable && active ? (
+            <span data-testid={`${p}-toolbar-${row.key}`} className="flex items-center gap-1">
               {/* Drawn last-applied on top, so ▲ is LATER: one place toward the output, which is a
                   lower index in the edit's run (0 = the row the output reads, the top row). */}
               <button
@@ -417,17 +428,28 @@ export function StackPanel({
                 ▼
               </button>
               {/* A card that can add nothing here (#1818: a camera's Modifiers, a driver list,
-                  whose drivers are bound on their param rows) shows no "+" on its rows either. */}
+                  whose drivers are bound on their param rows) shows no "+" or copy on its rows. */}
               {canAdd ? (
-                <button
-                  type="button"
-                  data-testid={`${p}-add-${row.key}`}
-                  className={BTN}
-                  title="Add after this row (applied next)"
-                  onClick={() => openMenu({ above: row.key }, addAt)}
-                >
-                  +
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid={`${p}-add-${row.key}`}
+                    className={BTN}
+                    title="Add after this row (applied next)"
+                    onClick={() => openMenu({ above: row.key }, addAt)}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`${p}-duplicate-${row.key}`}
+                    className={BTN}
+                    title="Duplicate (the copy is applied right after this row)"
+                    onClick={() => duplicate(row)}
+                  >
+                    ⧉
+                  </button>
+                </>
               ) : null}
               <button
                 type="button"
@@ -440,34 +462,20 @@ export function StackPanel({
               </button>
             </span>
           ) : null}
+          {editable && view.muted !== null ? (
+            <button
+              type="button"
+              data-testid={`${p}-mute-${row.key}`}
+              aria-pressed={view.muted}
+              className={BTN}
+              title={view.muted ? 'Show (re-enable)' : 'Hide (bypass)'}
+              onClick={() => run({ kind: 'mute', row: row.key }, 'stack: mute')}
+            >
+              {view.muted ? '◌' : '●'}
+            </button>
+          ) : null}
         </div>
         {menuFor(addAt)}
-        {/* On a line of their own: in a panel as narrow as the inspector, the row's own line
-            truncates, and an influence cut off at the edge is an influence nobody reads. */}
-        {view.influence !== null ? (
-          <p data-testid={`${p}-influence-${row.key}`} className="ml-4 text-fg-dim">
-            influence {view.influence}
-          </p>
-        ) : null}
-        {row.usedBy.length > 0 ? (
-          <p data-testid={`${p}-usedby-${row.key}`} className="ml-4 truncate text-fg-dim">
-            used by {row.usedBy.map((id) => nameOf(state, id)).join(', ')}
-          </p>
-        ) : null}
-        {view.exposed.length > 0 ? (
-          <p data-testid={`${p}-exposed-${row.key}`} className="ml-4 text-fg-dim">
-            {view.exposed.map((o) => `${o.param} ${o.value}`).join(' · ')}
-          </p>
-        ) : null}
-        {view.overridden.map((o) => (
-          <p
-            key={o.param}
-            data-testid={`${p}-overridden-${row.key}-${o.param}`}
-            className="ml-4 text-fg-dim"
-          >
-            {o.param} {o.value} → overridden by input
-          </p>
-        ))}
         {row.template ? (
           <div className="ml-3 flex flex-col gap-0.5">
             <div className="flex items-center gap-1 text-fg-dim">
@@ -530,6 +538,47 @@ export function StackPanel({
             })}
           </div>
         ) : null}
+      </div>
+    );
+  }
+
+  /**
+   * What the selected row holds that its own settings don't say, under the list: one place to read
+   * it, not a line under every row. Not its influence: the row's badge shows one off its default,
+   * and the step's own settings, which open below (the stack frame's "its settings follow below"),
+   * edit it. A second, read-only copy of the number there would be a second home for it.
+   */
+  function renderSettings(): ReactNode {
+    if (!picked) return null;
+    const { row, view } = picked;
+    return (
+      <div
+        data-testid={`${p}-settings`}
+        className="mt-1 flex flex-col gap-0.5 rounded border border-border px-1.5 py-1 text-fg-dim"
+      >
+        <p data-testid={`${p}-settings-type-${row.key}`} className="truncate text-fg">
+          {view.icon} {view.name}
+          <span className="text-fg-dim">
+            {' '}
+            {view.name !== view.type ? ` · ${view.type}` : ''}
+            {view.tag ? ` · ${view.tag}` : ''}
+          </span>
+        </p>
+        {row.usedBy.length > 0 ? (
+          <p data-testid={`${p}-usedby-${row.key}`} className="truncate">
+            used by {row.usedBy.map((id) => nameOf(state, id)).join(', ')}
+          </p>
+        ) : null}
+        {view.exposed.length > 0 ? (
+          <p data-testid={`${p}-exposed-${row.key}`}>
+            {view.exposed.map((o) => `${o.param} ${o.value}`).join(' · ')}
+          </p>
+        ) : null}
+        {view.overridden.map((o) => (
+          <p key={o.param} data-testid={`${p}-overridden-${row.key}-${o.param}`}>
+            {o.param} {o.value} → overridden by input
+          </p>
+        ))}
       </div>
     );
   }
@@ -670,6 +719,7 @@ export function StackPanel({
         </p>
       ) : null}
       {lane ? renderLane(lane) : renderRun(rows)}
+      {renderSettings()}
     </div>
   );
 }

@@ -1,0 +1,150 @@
+// #1894 S2 — the gates that hold the stack panel to the layer contract (docs/LAYER-PANEL-DESIGN.md §4).
+//
+//   G3 — the panel names no layer kind: what a row shows comes from `layerView`, which reads the
+//        declared contract. (layerView.test.ts holds the same gate on layerView.ts itself.)
+//   G4 — the panel changes the graph only through a planned edit: its one `dispatchAtomic` call
+//        carries a plan's ops, and it builds no op of its own.
+//   G5 — a census of every chain declarer: placed in a stack, each draws ONE quiet row (icon, name,
+//        the eye exactly when its type has a mute), and the toolbar (▲ ▼ + ⧉ ✕) on that row alone,
+//        once selected. The mix bar's half of G5 comes with S3.
+//
+// REF: issue #1894; src/app/StackPanel.tsx; src/app/layerView.ts; src/app/stackEdit.ts.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  __resetRegistryForTests,
+  applyOps,
+  getNodeType,
+  LAYER_LANES,
+  listNodeTypes,
+} from '../core/dag';
+import type { DagState } from '../core/dag/state';
+import { useDagStore } from '../core/dag/store';
+import { buildDefaultDagState } from '../core/project/default';
+import { registerAllNodes } from '../nodes/registerAll';
+import { StackPanel } from './StackPanel';
+import { muteParamOf } from './stackEdit';
+import type { StackNodeRow } from './stackTree';
+import { useSelectionStore } from './stores/selectionStore';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeAll(() => {
+  __resetRegistryForTests();
+  registerAllNodes();
+});
+
+/** The panel's code, comments stripped, so the gates read code and not the prose about the ban. */
+const panelCode = () =>
+  readFileSync(join(__dirname, 'StackPanel.tsx'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replace(/\/\/.*$/gm, '');
+
+/** Every type a stack row can be: a chain declarer, or a node with a main input. */
+const layerKinds = () =>
+  listNodeTypes().filter((t) => {
+    const def = getNodeType(t);
+    return !!def && (def.chain !== undefined || def.mainInput !== undefined);
+  });
+
+const chainDeclarers = () => listNodeTypes().filter((t) => getNodeType(t)?.chain !== undefined);
+
+describe('G3 — the panel names no layer kind', () => {
+  it('reads no kind flag and quotes no layer type (the list is derived from the registry)', () => {
+    const code = panelCode();
+    expect(code).not.toMatch(/worldStep/);
+    expect(code).not.toMatch(/\.blend\b/); // influence comes from the read model, not the row
+    expect(code).not.toMatch(/\bswitch\b/);
+    const forbidden = layerKinds().filter((k) => !(k in LAYER_LANES));
+    expect(forbidden.length).toBeGreaterThan(10); // a census of nothing would pass anything
+    for (const kind of forbidden) {
+      expect(code, kind).not.toContain(`'${kind}'`);
+      expect(code, kind).not.toContain(`"${kind}"`);
+    }
+  });
+});
+
+describe('G4 — the panel edits the graph only through a plan', () => {
+  it('has one dispatchAtomic, carrying a plan’s ops, and builds no op itself', () => {
+    const code = panelCode();
+    const dispatches = code.match(/\bdispatch\w*\(/g) ?? [];
+    expect(dispatches).toEqual(['dispatchAtomic(']);
+    expect(code).toMatch(/dispatchAtomic\(plan\.ops,/);
+    // The plan comes from the one planner, or from the chain the card was handed.
+    expect(code).toMatch(/planStackEdit\(now, output, edit\)/);
+    // No op is spelled here: an op literal is `type: 'addNode' | 'connect' | ...`.
+    expect(code).not.toMatch(
+      /type:\s*'(addNode|removeNode|connect|disconnect|setParam|setMeta|setOutput)'/,
+    );
+    expect(code).not.toMatch(/\bapplyOps?\(/);
+  });
+});
+
+describe('G5 — every chain declarer draws one quiet row, and the toolbar when selected', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => useSelectionStore.getState().select(null));
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  /** One node of `type` as the only row of a stack, read as a chain (no wires needed). */
+  function placed(type: string): { state: DagState; row: StackNodeRow } {
+    const id = `the_${type}`;
+    const state = applyOps(buildDefaultDagState(), [
+      { type: 'addNode', nodeId: id, nodeType: type, params: {} },
+    ]).next;
+    const row: StackNodeRow = {
+      kind: 'node',
+      key: id,
+      nodeId: id,
+      nodeType: type,
+      outputSocket: 'out',
+      usedBy: [],
+      blend: null,
+      boundary: null,
+      template: null,
+      groups: [],
+    };
+    return { state, row };
+  }
+
+  it('covers every declarer', () => {
+    const all = chainDeclarers();
+    expect(all.length).toBeGreaterThanOrEqual(15);
+    for (const type of all) {
+      const { state, row } = placed(type);
+      act(() => useDagStore.getState().hydrate(state));
+      const chain = { rows: [row], plan: () => ({ ok: true as const, ops: [] }) };
+      act(() =>
+        root.render(<StackPanel output={{ node: row.nodeId, socket: 'out' }} chain={chain} />),
+      );
+      const q = (id: string) => container.querySelector(`[data-testid="${id}"]`);
+      const k = row.key;
+      expect(container.querySelectorAll('[data-testid^="stack-row-"]').length, type).toBe(1);
+      expect(q(`stack-icon-${k}`)?.textContent, type).toMatch(/\S/);
+      // The eye exactly when the type has a mute: a dead eye is a lying control.
+      expect(q(`stack-mute-${k}`) !== null, type).toBe(muteParamOf(getNodeType(type)) !== null);
+      // Quiet until selected: no toolbar, no settings.
+      expect(q(`stack-toolbar-${k}`), type).toBeNull();
+      expect(q('stack-settings'), type).toBeNull();
+      act(() => useSelectionStore.getState().select(row.nodeId));
+      for (const edit of ['up', 'down', 'add', 'duplicate', 'remove']) {
+        expect(q(`stack-${edit}-${k}`), `${type} ${edit}`).not.toBeNull();
+      }
+      expect(q(`stack-settings-type-${k}`), type).not.toBeNull();
+      act(() => useSelectionStore.getState().select(null));
+    }
+  });
+});

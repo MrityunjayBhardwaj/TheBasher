@@ -65,7 +65,7 @@ import type { DagState } from '../core/dag/state';
 import type { EvalCtx, SocketTypeName } from '../core/dag/types';
 import { driverSourceLabel } from './driverStack';
 import { isImportedChildMaterialPath } from './importedChild';
-import { formatValue, layerView, type RowView } from './layerView';
+import { formatValue, layerView, PLAIN_ICON, type RowView } from './layerView';
 import { stripChannelValuesForTarget } from './layeredChannels';
 import { bareChannelNodesForSubject, channelEntriesFromNodes } from './nodeChannels';
 import { rowLaneOfType } from './operatorChain';
@@ -165,6 +165,9 @@ function valueRow(
   nodeId: string | null,
 ): SurfaceRow {
   return {
+    // A value row's `influence` is the param's folded value, not a blend amount, so it has no badge.
+    icon: PLAIN_ICON,
+    badge: null,
     name,
     type: lane,
     tag: paramPath,

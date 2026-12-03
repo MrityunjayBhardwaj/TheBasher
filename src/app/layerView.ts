@@ -30,7 +30,7 @@ import type { EvaluatorCache } from '../core/dag/evaluator';
 import { getNodeType, mainInputOfType } from '../core/dag/registry';
 import type { DagState } from '../core/dag/state';
 import { templatesOf } from '../core/dag/templates';
-import type { EvalCtx } from '../core/dag/types';
+import type { EvalCtx, OperatorSection } from '../core/dag/types';
 import { poseLayerWeightOf, PoseLayerParams, type PoseLayerMode } from '../nodes/PoseLayer';
 import { rowLaneOfType } from './operatorChain';
 import { resolveEvaluatedParam } from './resolveEvaluatedParam';
@@ -86,7 +86,29 @@ export interface PoseRowView {
   readonly solo: boolean;
 }
 
+/**
+ * The glyph a row leads with, read off the stack its chain declares (`chain.section`), so a row says
+ * what kind of layer it is without a word, and a node with no chain reads as a plain node (#1894 S2).
+ */
+const SECTION_ICON: Readonly<Record<OperatorSection, string>> = {
+  modifier: '◇',
+  material: '◐',
+  effect: '✦',
+  constraint: '⌖',
+  layer: '▤',
+  none: '•',
+};
+export const PLAIN_ICON = '•';
+
 export interface RowView {
+  /** The row's glyph, from its declared section (`SECTION_ICON`). */
+  readonly icon: string;
+  /**
+   * What a quiet row says beyond its name: only the amounts and modes that are NOT their default
+   * (an influence under 1, a wired one, a pose layer's mode, weight or solo). Null at the defaults,
+   * so a row with nothing unusual reads as its name alone (#1805's quiet rows).
+   */
+  readonly badge: string | null;
   readonly name: string;
   readonly type: string;
   /** What kind of row this is, in a word or two: "constraint", "blend · 3 inputs". */
@@ -185,7 +207,17 @@ export function layerView(
     };
   }
 
+  const badges: string[] = [];
+  if (influence !== null && influence !== '1') badges.push(influence);
+  if (pose) {
+    if (pose.mode !== PoseLayerParams.shape.mode.parse(undefined)) badges.push(pose.mode);
+    if (pose.weight !== 1) badges.push(`weight ${formatValue(pose.weight)}`);
+    if (pose.solo) badges.push('solo');
+  }
+
   return {
+    icon: def?.chain ? SECTION_ICON[def.chain.section] : PLAIN_ICON,
+    badge: badges.length > 0 ? badges.join(' · ') : null,
     // A node nobody named reads as its type: an id like `data_mw7iys99` says nothing to a person.
     name: nameOf(state, row.nodeId),
     type: typeLabel(state, row.nodeType),

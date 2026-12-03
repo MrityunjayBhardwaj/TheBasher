@@ -14,6 +14,7 @@
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
+import { selectRow } from './_stackCard';
 
 // Works inside the inspector, so both side panels start open (#1952).
 test.use({ sidePanels: 'open' });
@@ -225,7 +226,7 @@ test("#1961 the pick-a-row line sits under the list, above the picked row's sett
 
 /**
  * Opens the "+ add" menu of the stack panel drawn under `prefix` (#1818): a card's own "+ add", else
- * the first row's "+", which shows when a person points at the row.
+ * the first row's "+", which is on the toolbar once the row is selected.
  */
 async function openAddMenu(page: Page, prefix: string) {
   const first = page.getByTestId(`${prefix}-add-first`);
@@ -233,8 +234,8 @@ async function openAddMenu(page: Page, prefix: string) {
     await first.click();
   } else {
     const row = page.locator(`[data-testid^="${prefix}-row-"]`).first();
-    await row.hover();
     const key = (await row.getAttribute('data-testid'))!.slice(`${prefix}-row-`.length);
+    await selectRow(row); // the "+" is on the selected row's toolbar (#1894 S2)
     await page.getByTestId(`${prefix}-add-${key}`).click();
   }
   await expect(page.getByTestId(`${prefix}-menu`)).toBeVisible();

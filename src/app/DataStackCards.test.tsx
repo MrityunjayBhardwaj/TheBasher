@@ -81,10 +81,13 @@ describe('the Modifiers card', () => {
 
   it('▼ steps past the Set Material it passes through, and the modifiers keep their order', () => {
     act(() => root.render(<ModifiersCard nodeId="mirror" />));
+    act(() => useSelectionStore.getState().select('mirror')); // the toolbar is the selected row's (#1894 S2)
     click('modifier-down-mirror');
     expect(rowsOf('modifier')).toEqual(['array', 'mirror', 'bevel']);
     expect(lane().filter((id) => id !== 'mat')).toEqual(['array', 'mirror', 'bevel', box]);
+    act(() => useSelectionStore.getState().select('array'));
     expect((el('modifier-up-array') as HTMLButtonElement).disabled).toBe(true);
+    act(() => useSelectionStore.getState().select('bevel'));
     expect((el('modifier-down-bevel') as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -121,6 +124,7 @@ describe('the Material card', () => {
   it('shows only the Set Material, and it cannot move past itself', () => {
     act(() => root.render(<MaterialCard nodeId={box} />));
     expect(rowsOf('material-op')).toEqual(['mat']);
+    act(() => useSelectionStore.getState().select('mat'));
     expect((el('material-op-up-mat') as HTMLButtonElement).disabled).toBe(true);
     expect((el('material-op-down-mat') as HTMLButtonElement).disabled).toBe(true);
   });

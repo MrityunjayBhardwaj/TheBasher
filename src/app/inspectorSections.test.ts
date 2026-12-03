@@ -194,4 +194,11 @@ describe('isDefaultCollapsed (§5.8 default-collapsed rule)', () => {
   it('single-section list does not collapse its sole entry', () => {
     expect(isDefaultCollapsed(['render'], 'render')).toBe(false);
   });
+  it('the Constraints card (stack) starts open wherever it is not the primary domain (#1894 S2)', () => {
+    // Its row edits sit on the selected row, and picking a step outside the stack frame selects the
+    // step: a closed card there would take the toolbar away from under the person's hand.
+    expect(isDefaultCollapsed(['constraint', 'driver', 'stack'], 'stack')).toBe(false);
+    expect(isDefaultCollapsed(['transform', 'stack'], 'stack')).toBe(false);
+    expect(isDefaultCollapsed(['constraint', 'driver', 'stack'], 'driver')).toBe(true); // others keep §5.8
+  });
 });
