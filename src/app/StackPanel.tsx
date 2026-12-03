@@ -33,6 +33,7 @@ import {
   freshId,
   groupLabel,
   nameOf,
+  nodeIdOfKey,
   offersAt,
   openPaths,
   rowCount,
@@ -166,7 +167,7 @@ export function StackPanel({
     // A deleted row that was selected leaves the selection on the stack's own node, not on a node
     // that is gone.
     if (edit.kind === 'delete') {
-      const gone = rows.find((r) => r.key === edit.row)?.nodeId;
+      const gone = nodeIdOfKey(rows, edit.row);
       const after = useDagStore.getState().state;
       if (gone && selectedNodeId === gone && !after.nodes[gone]) select(output.node);
     }

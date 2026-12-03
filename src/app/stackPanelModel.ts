@@ -55,6 +55,27 @@ export function openPaths(rows: readonly StackRow[]): Map<string, readonly strin
   return paths;
 }
 
+/**
+ * The node a row key stands for, anywhere in the tree: in a group, inside a template, or a "same as"
+ * row. Undefined when no row has the key. An edit names a row by key, and the panel needs the node
+ * behind it however deep it sits, not only among the top rows.
+ */
+export function nodeIdOfKey(rows: readonly StackRow[], key: string): string | undefined {
+  for (const row of rows) {
+    if (row.key === key) return row.nodeId;
+    if (row.kind !== 'node') continue;
+    for (const g of row.groups) {
+      const hit = nodeIdOfKey(g.rows, key);
+      if (hit) return hit;
+    }
+    if (row.template) {
+      const hit = nodeIdOfKey(row.template.inside, key);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
 /** The empty sockets of a row, where a new route can go: what "+ socket" offers. */
 export function emptySockets(state: DagState, row: StackNodeRow): string[] {
   const node = state.nodes[row.nodeId];

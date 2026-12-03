@@ -32,6 +32,9 @@ const click = (id: string) => {
   act(() => target.click());
 };
 
+/** Selects a node, as a click on its row does. */
+const pick = (nodeId: string) => act(() => useSelectionStore.getState().select(nodeId));
+
 function show(output: NodeRef, state: DagState = m.state) {
   act(() => useDagStore.getState().hydrate(state));
   act(() => root.render(<StackPanel output={output} testIdPrefix="s" />));
@@ -137,6 +140,14 @@ describe('editing through the panel', () => {
     // bottom: it cannot move further down.
     expect((el('s-up-mirror') as HTMLButtonElement).disabled).toBe(true);
     expect((el(`s-down-${box}`) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('deleting the selected row, however deep, leaves the selection on the stack, not on nothing', () => {
+    show(m.crate);
+    pick('array'); // in the Crate's data group, under the top row
+    click('s-remove-array');
+    expect(dag().nodes.array).toBeUndefined();
+    expect(useSelectionStore.getState().selectedNodeId).toBe(m.crate.node);
   });
 
   it('▼ moves a row earlier in apply order, by one undo', () => {
