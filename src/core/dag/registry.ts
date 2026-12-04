@@ -131,10 +131,49 @@ const SECTION_LANE: Readonly<Partial<Record<OperatorSection, SocketTypeName>>> =
 export const LAYER_LANES: Readonly<Partial<Record<SocketTypeName, LayerLane>>> = {
   ObjectData: { modes: [], wraps: false },
   SceneObject: { modes: [], wraps: false },
-  Image: { modes: [], wraps: false },
+  // #1894 S3 — the Image Layer is the lane's `own`-mix layer: the modes it composites with
+  // (`LAYER_BLEND_MODES` in `nodes/Layer.ts`; registration checks each parses as its `blendMode`).
+  Image: { modes: ['normal', 'add', 'multiply', 'screen'], wraps: false },
   Matrix4: { modes: [], wraps: true },
   PosedSkeleton: { modes: ['override', 'additive', 'ik'], wraps: false },
 };
+
+/**
+ * #1894 S3 (G1) — an `own` mix names params, as a passthrough bypass does, so registration holds
+ * them to the schema: the amount is a number param, the mode a param, and every mode the lane
+ * offers parses as that param. Otherwise the mix bar would offer a mode the layer refuses, or
+ * edit an amount nothing reads — silently, the way a misspelled bypass never bypassed.
+ */
+function assertOwnMix(def: NodeDefinition): void {
+  const mix = def.chain?.mix;
+  if (mix?.kind !== 'own') return;
+  type Field = { safeParse?: (v: unknown) => { success: boolean } } | undefined;
+  const shape = paramFieldsOf(def) as Record<string, Field> | null;
+  const amount = shape?.[mix.amount];
+  if (typeof amount?.safeParse !== 'function' || !amount.safeParse(0.5).success) {
+    throw new Error(
+      `registerNodeType(${def.type}): chain.mix names amount '${mix.amount}', which this node's ` +
+        `paramSchema does not declare as a number. The mix bar would edit a value nothing reads.`,
+    );
+  }
+  const mode = shape?.[mix.mode];
+  const lane = operatorLaneOf(def);
+  const offered = (lane ? LAYER_LANES[lane]?.modes : undefined) ?? [];
+  const refused = offered.filter(
+    (m) => typeof mode?.safeParse !== 'function' || !mode.safeParse(m).success,
+  );
+  if (mode === undefined || offered.length === 0 || refused.length > 0) {
+    throw new Error(
+      `registerNodeType(${def.type}): chain.mix names mode '${mix.mode}', but ` +
+        (mode === undefined
+          ? `this node's paramSchema does not declare it.`
+          : offered.length === 0
+            ? `its lane '${lane}' offers no modes (LAYER_LANES).`
+            : `it refuses the lane's mode(s) ${refused.join(', ')}.`) +
+        ` The mix bar offers the lane's modes, so each must be one the layer takes.`,
+    );
+  }
+}
 
 function assertChainDeclaration(def: NodeDefinition): void {
   const chain = def.chain;
@@ -233,6 +272,8 @@ function assertChainDeclaration(def: NodeDefinition): void {
       );
     }
   }
+
+  assertOwnMix(def);
 
   if (chain.bypass.kind !== 'passthrough') return;
   const param = chain.bypass.param;

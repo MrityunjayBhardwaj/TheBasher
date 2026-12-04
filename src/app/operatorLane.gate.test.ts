@@ -65,6 +65,7 @@ import {
   rowLaneOfType,
 } from './operatorChain';
 import { POSE_LAYER_MODES } from '../nodes/PoseLayer';
+import { LAYER_BLEND_MODES } from '../nodes/Layer';
 import { stripComments } from '../test-utils/sourceScan';
 import { sourceFiles } from '../../tools/gates/sourceFiles';
 import { importsOf } from '../../tools/gates/moduleShape';
@@ -268,12 +269,18 @@ describe('ns-2 step 6 — the lane is derived, in one place, and it is total', (
     expect(getNodeType('PoseLayer')?.chain).toBeUndefined();
     expect(rowLaneOfType('PoseLayer')).toBe('PosedSkeleton');
     expect(Object.keys(LAYER_LANES)).toContain('PosedSkeleton');
-    // The three ORIGINAL lanes carry operators that don't blend, so each offers no modes and does
+    // The data and scene lanes carry operators that don't blend, so each offers no modes and does
     // not wrap. The constraint `Matrix4` lane wraps — constraint influence lives in small nodes
     // around the step (#1811) — and offers no modes (influence is a scalar, not a mode choice).
     expect(LAYER_LANES.ObjectData).toEqual({ modes: [], wraps: false });
     expect(LAYER_LANES.SceneObject).toEqual({ modes: [], wraps: false });
-    expect(LAYER_LANES.Image).toEqual({ modes: [], wraps: false });
+    // #1894 S3 — the Image lane carries an `own`-mix layer (the Image Layer), so it offers that
+    // layer's blend modes, pinned against the node's own enum as the pose lane's are below.
+    expect(LAYER_LANES.Image).toEqual({
+      modes: ['normal', 'add', 'multiply', 'screen'],
+      wraps: false,
+    });
+    expect(LAYER_LANES.Image?.modes).toEqual([...LAYER_BLEND_MODES]);
     expect(LAYER_LANES.Matrix4).toEqual({ modes: [], wraps: true });
     // The pose lane is the constraint lane's opposite on both axes: it OFFERS modes (an `own`-mix
     // layer names its mode in its own params) and does NOT wrap (the weight is the layer's own

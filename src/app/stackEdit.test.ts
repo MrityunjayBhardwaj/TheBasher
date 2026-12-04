@@ -869,7 +869,8 @@ function promised(before: readonly Tree[], edit: StackEdit, after: DagState): Tr
     }
     case 'move':
       return overRuns(before, (run) => {
-        const from = run.findIndex((r) => r.id === edit.row);
+        // By key: a "same as" row elsewhere shares the node's id but is not the row that moves.
+        const from = run.findIndex((r) => r.key === edit.row);
         if (from < 0) return run;
         const whole = findRunOf(before, edit.row) ?? run;
         const shift = edit.to - whole.findIndex((r) => r.id === edit.row);
@@ -929,6 +930,21 @@ function promised(before: readonly Tree[], edit: StackEdit, after: DagState): Tr
         ),
       };
       return landed(before, copy, { above: edit.row });
+    }
+    case 'mix': {
+      // A layer's own mix is params; a wrapped step's first amount off 1 gives it its factor.
+      const row = findTree(before, edit.row)!;
+      const wraps = getNodeType(row.type)?.chain?.mix.kind === 'wrap';
+      const opens = edit.amount !== 1 || edit.keyable === true;
+      if (!wraps || !opens || row.groups.some((g) => g.socket === 'factor')) return [...before];
+      const factor = leaf(`${edit.row}_influence_value`, 'Value');
+      return overRuns(before, (run) =>
+        run.map((r) =>
+          r.id === edit.row
+            ? { ...r, groups: [...r.groups, { socket: 'factor', rows: [factor] }] }
+            : r,
+        ),
+      );
     }
     case 'regroup': {
       const row = findTree(before, edit.row)!;
@@ -1039,6 +1055,7 @@ function editsFor(rows: readonly StackRow[], r: () => number, fresh: () => strin
       { kind: 'mute', row: row.key },
       { kind: 'makeUnique', row: row.key },
       { kind: 'duplicate', row: row.key, nodeId: fresh() },
+      { kind: 'mix', row: row.key, amount: [1, 0.25, 0.5][Math.floor(r() * 3)] },
       { kind: 'move', row: row.key, to: Math.floor(r() * 4) },
       { kind: 'regroup', row: row.key, place: place() },
       {
@@ -1125,10 +1142,11 @@ describe('the round trip', () => {
       'mute',
       'makeUnique',
       'duplicate',
+      'mix',
     ]) {
       expect(tally.get(kind)?.accepted, kind).toBeGreaterThan(5);
     }
-    for (const kind of ['add', 'delete', 'move', 'regroup', 'mute', 'makeUnique']) {
+    for (const kind of ['add', 'delete', 'move', 'regroup', 'mute', 'makeUnique', 'mix']) {
       expect(tally.get(kind)?.refused, kind).toBeGreaterThan(5);
     }
   }, 300000);

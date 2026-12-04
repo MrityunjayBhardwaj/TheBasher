@@ -39,7 +39,7 @@ import { addStepOps, readChain, removeStepOps, setInfluenceOps } from '../core/d
 import { bypassParamOf } from '../core/dag/chainBypass';
 import { findNewDanglingIdRef } from '../core/dag/idRefSweep';
 import { applyOps, GraphRefusal } from '../core/dag/ops';
-import { getNodeType, mainInputOfType } from '../core/dag/registry';
+import { getNodeType, LAYER_LANES, mainInputOfType } from '../core/dag/registry';
 import type { DagState } from '../core/dag/state';
 import {
   TEMPLATE_BODY_SOCKET,
@@ -51,7 +51,7 @@ import {
 } from '../core/dag/templates';
 import type { Node, NodeDefinition, NodeRef, Op } from '../core/dag/types';
 import { canModifyGeometry, canWearMaterial } from './modifierGeometry';
-import { isMaterialLaneOperator, isModifierNode } from './operatorChain';
+import { isMaterialLaneOperator, isModifierNode, rowLaneOfType } from './operatorChain';
 import { planDeleteNodes } from './sceneNodeActions';
 import { stackOf, type StackGroup, type StackNodeRow, type StackRow } from './stackTree';
 
@@ -85,7 +85,18 @@ export type StackEdit =
   | { readonly kind: 'mute'; readonly row: string }
   | { readonly kind: 'makeUnique'; readonly row: string }
   /** A copy of the row, as `nodeId`, on top of it: applied right after it (#1894 S2). */
-  | { readonly kind: 'duplicate'; readonly row: string; readonly nodeId: string };
+  | { readonly kind: 'duplicate'; readonly row: string; readonly nodeId: string }
+  /**
+   * The row's mix, as its chain declares it (#1894 S3): an amount in [0, 1], a mode its lane offers,
+   * or `keyable` — a wrapped step gets its small nodes even at 1, so there is a number to key.
+   */
+  | {
+      readonly kind: 'mix';
+      readonly row: string;
+      readonly amount?: number;
+      readonly mode?: string;
+      readonly keyable?: boolean;
+    };
 
 export type StackEditPlan =
   | { readonly ok: true; readonly ops: Op[] }
@@ -594,6 +605,57 @@ function muteOps(state: DagState, places: ReadonlyMap<string, Place>, key: strin
   return [{ type: 'setParam', nodeId: id, paramPath: param, value }];
 }
 
+/** Writes a row's mix where its chain declares it: its own params, or the lane's small nodes. */
+function mixOps(
+  state: DagState,
+  places: ReadonlyMap<string, Place>,
+  edit: Extract<StackEdit, { kind: 'mix' }>,
+): Op[] {
+  // A value set to what it is already is no edit: no ops, so no empty step on the undo stack.
+  return mixWrites(state, places, edit).filter(
+    (op) =>
+      op.type !== 'setParam' ||
+      (state.nodes[op.nodeId]?.params as Record<string, unknown> | undefined)?.[op.paramPath] !==
+        op.value,
+  );
+}
+
+function mixWrites(
+  state: DagState,
+  places: ReadonlyMap<string, Place>,
+  edit: Extract<StackEdit, { kind: 'mix' }>,
+): Op[] {
+  const row = nodeRowOf(placeOf(places, edit.row));
+  const mix = getNodeType(row.nodeType)?.chain?.mix;
+  if (!mix) return refuse(`"${row.nodeId}" is no layer, so it has no mix`);
+  if (mix.kind === 'none') return refuse(`"${row.nodeId}" has nothing to mix`);
+  const { amount, mode } = edit;
+  if (amount !== undefined && !(Number.isFinite(amount) && amount >= 0 && amount <= 1)) {
+    refuse(`a mix amount runs from 0 to 1, not ${amount}`);
+  }
+  if (mix.kind === 'own') {
+    const ops: Op[] = [];
+    if (amount !== undefined) {
+      if (state.nodes[row.nodeId].inputs[mix.amount] !== undefined) {
+        refuse(`a wire drives the ${mix.amount} of "${row.nodeId}"; change it there`);
+      }
+      ops.push({ type: 'setParam', nodeId: row.nodeId, paramPath: mix.amount, value: amount });
+    }
+    if (mode !== undefined) {
+      const lane = rowLaneOfType(row.nodeType);
+      const modes = (lane ? LAYER_LANES[lane]?.modes : undefined) ?? [];
+      if (!modes.includes(mode)) refuse(`"${mode}" is not a mode this layer offers`);
+      ops.push({ type: 'setParam', nodeId: row.nodeId, paramPath: mix.mode, value: mode });
+    }
+    return ops;
+  }
+  if (mode !== undefined) refuse(`"${row.nodeId}" mixes by amount alone; it has no mode`);
+  const object = (state.nodes[row.nodeId].params as { target?: unknown }).target;
+  if (typeof object !== 'string') return refuse(`"${row.nodeId}" constrains no object`);
+  const ops = setInfluenceOps(state, object, row.nodeId, amount ?? 1, edit.keyable === true);
+  return ops ?? refuse(`a wire drives the influence of "${row.nodeId}"; change it there`);
+}
+
 /**
  * This instance gets a template of its own, a copy of the definition, and the others keep theirs.
  * Unlocked, because editing it is why a person asks for one: it's the only instance it can reach.
@@ -707,6 +769,8 @@ function opsOf(state: DagState, output: NodeRef, edit: StackEdit): Op[] {
       return makeUniqueOps(state, places, edit.row);
     case 'duplicate':
       return duplicateOps(state, output, places, edit);
+    case 'mix':
+      return mixOps(state, places, edit);
   }
 }
 

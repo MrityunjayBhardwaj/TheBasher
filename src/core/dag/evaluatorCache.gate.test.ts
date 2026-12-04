@@ -472,6 +472,8 @@ const TAKERS: string[] = [
   // hands this the shared UI cache (#1389), the way `useAnimatableField` does, and the forward
   // below keeps the walk off the cold-origin census.
   'layerView@src/app/layerView.ts',
+  // #1894 S3 — the mix bar's folded amount read, the same forward as `layerView`'s influence.
+  'mixOf@src/app/layerView.ts',
   // #1940 T0a — the per-object layer surface forwards its own optional cache straight to `layerView`
   // for every structural row; forwarding makes it a taker, and the forward keeps it off the
   // cold-origin census (it opens no `resolveEvaluatedParam` walk of its own).
