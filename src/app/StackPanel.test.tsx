@@ -4,13 +4,14 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { __resetRegistryForTests } from '../core/dag';
+import { __resetRegistryForTests, applyOps } from '../core/dag';
 import type { DagState } from '../core/dag/state';
 import { useDagStore } from '../core/dag/store';
 import type { NodeRef } from '../core/dag/types';
 import { buildDefaultDagState } from '../core/project/default';
 import { registerAllNodes } from '../nodes/registerAll';
 import { buildCrateMockup, type CrateMockup } from '../test-utils/crateMockup';
+import { influenceOf } from '../core/dag/chainEdit';
 import { StackPanel } from './StackPanel';
 import { useSelectionStore } from './stores/selectionStore';
 
@@ -257,5 +258,85 @@ describe('quiet rows (#1894 S2)', () => {
     expect(el('s-settings')).not.toBeNull();
     expect(container.querySelectorAll('[data-testid^="s-settings-type-"]').length).toBe(1);
     expect(el('s-settings-type-blend')).not.toBeNull();
+  });
+});
+
+/** Types a value into an input or picks it in a select, as a person does (React reads the event). */
+function type(id: string, value: string) {
+  const target = el(id) as HTMLInputElement | HTMLSelectElement | null;
+  if (!target) throw new Error(`no ${id} on the panel`);
+  const proto = target instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!;
+  act(() => {
+    setter.call(target, value);
+    target.dispatchEvent(
+      new Event(target instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+    );
+  });
+}
+
+describe('the mix bar (#1894 S3)', () => {
+  const influence = (step: string) => influenceOf(dag(), m.barrel.node, step);
+
+  it("is the selected row's, and absent with none selected", () => {
+    show(m.barrel);
+    expect(el('s-mix')).toBeNull();
+    pick('barrelAim');
+    expect(el('s-mix')?.getAttribute('data-mix')).toBe('wrap');
+    expect((el('s-mix-amount') as HTMLInputElement).value).toBe('0.5');
+  });
+
+  it('a held influence is edited in place, by one undo', () => {
+    show(m.barrel);
+    pick('barrelAim');
+    type('s-mix-amount', '0.2');
+    const held = influence('barrelAim') as { nodeId: string };
+    expect((dag().nodes[held.nodeId].params as { value: number }).value).toBe(0.2);
+    act(() => useDagStore.getState().undo());
+    expect((dag().nodes[held.nodeId].params as { value: number }).value).toBe(0.5);
+  });
+
+  it('a step with no influence yet gets one on the first change off 1, or keyable by ◇', () => {
+    show(m.barrel);
+    pick('barrelFollow');
+    expect(influence('barrelFollow')).toEqual({ kind: 'none' });
+    type('s-mix-amount', '0.3');
+    expect(influence('barrelFollow')?.kind).toBe('value');
+    act(() => useDagStore.getState().undo());
+    expect(influence('barrelFollow')).toEqual({ kind: 'none' });
+    click('s-mix-key');
+    expect(influence('barrelFollow')?.kind).toBe('value');
+    // From then on it is the shared animatable field, with its diamond.
+    const held = influence('barrelFollow') as { nodeId: string };
+    expect(
+      container.querySelector(`[data-testid="inspector-diamond-${held.nodeId}-value"]`),
+    ).not.toBeNull();
+  });
+
+  it('a modifier has nothing to mix: dimmed, saying why, no amount', () => {
+    show(m.crate);
+    pick('mirror');
+    expect(el('s-mix')?.getAttribute('data-mix')).toBe('none');
+    expect(el('s-mix')?.getAttribute('title')).toMatch(/Nothing to mix/);
+    expect(el('s-mix-amount')).toBeNull();
+  });
+
+  it("an image layer's opacity and mode are its own params, set through the panel", () => {
+    const s = applyOps(buildDefaultDagState(), [
+      { type: 'addNode', nodeId: 'under', nodeType: 'Layer', params: {} },
+      { type: 'addNode', nodeId: 'top', nodeType: 'Layer', params: {} },
+      {
+        type: 'connect',
+        from: { node: 'under', socket: 'out' },
+        to: { node: 'top', socket: 'below' },
+      },
+    ]).next;
+    show({ node: 'top', socket: 'out' }, s);
+    pick('top');
+    expect(el('s-mix')?.getAttribute('data-mix')).toBe('own');
+    type('s-mix-mode', 'screen');
+    type('s-mix-amount', '0.4');
+    expect(dag().nodes.top.params).toMatchObject({ blendMode: 'screen', opacity: 0.4 });
+    expect((el('s-mix-mode') as HTMLSelectElement).value).toBe('screen');
   });
 });

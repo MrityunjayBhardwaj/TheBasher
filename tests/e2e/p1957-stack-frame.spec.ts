@@ -97,7 +97,9 @@ test('the switch counts each stack, shows one at a time, and the flow reads in a
     'aria-selected',
     'true',
   );
-  await expect(body(page, 'constraint')).toBeVisible();
+  // The list is the 'stack' section (#1818); the object's own 'constraint' section holds nothing
+  // since the influence moved into the list's mix bar (#1894 S3).
+  await expect(body(page, 'stack')).toBeVisible();
   await expect(body(page, 'modifier')).toHaveCount(0);
 
   // The flow's Modifiers step does what the switch does.
@@ -107,6 +109,7 @@ test('the switch counts each stack, shows one at a time, and the flow reads in a
     'true',
   );
   await expect(body(page, 'modifier')).toBeVisible();
+  await expect(body(page, 'stack')).toHaveCount(0);
   await expect(body(page, 'constraint')).toHaveCount(0);
 
   // Picking the Array row: the frame stays on Modifiers, and the row's settings follow below the

@@ -37,18 +37,26 @@ import {
   emptySockets,
   freshId,
   groupLabel,
+  MIX_NONE_TEXT,
+  mixOf,
   nameOf,
   nodeIdOfKey,
   offersAt,
   openPaths,
   rowCount,
+  rowOfKey,
   rowView,
   stackObjectOf,
+  type MixView,
   type Offer,
   type RowView,
 } from './stackPanelModel';
 import { stackOf, type StackGroup, type StackNodeRow, type StackRow } from './stackTree';
 import { uiEvaluatorCache } from './uiEvaluatorCache';
+import { ParamDiamond } from './ParamDiamond';
+import { useAnimatableField } from './animate/useAnimatableField';
+import { keyParamFromTransient } from './animate/autoKeyCommit';
+import { KEY_ROW_ATTR, ROW_KEY_ATTR, useRowKeyer, type RowKeyResult } from './animate/rowKey';
 
 const BTN =
   'rounded border border-border px-1.5 py-0.5 text-fg hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:hover:border-border disabled:hover:text-fg';
@@ -162,12 +170,12 @@ export function StackPanel({
   // The selected row's read, caught while the list draws, so its settings can go under the list.
   let picked: { row: StackNodeRow; view: RowView } | null = null;
 
-  function run(edit: StackEdit, what: string) {
+  function run(edit: StackEdit, what: string): boolean {
     const now = useDagStore.getState().state;
     const plan = chain ? chain.plan(now, edit) : planStackEdit(now, output, edit);
     if (!plan.ok) {
       setNotice(plan.reason);
-      return;
+      return false;
     }
     setNotice(null);
     setMenu(null);
@@ -179,6 +187,23 @@ export function StackPanel({
       const after = useDagStore.getState().state;
       if (gone && selectedNodeId === gone && !after.nodes[gone]) select(output.node);
     }
+    return true;
+  }
+
+  /**
+   * Makes the row's amount keyable — through the planner, which gives a wrapped step its small
+   * nodes even at 1 — and keys it at the playhead (#1845's I over the mix bar). The row is read
+   * again after the edit: the amount's holder exists only from then.
+   */
+  function keyMix(key: string): RowKeyResult {
+    if (!run({ kind: 'mix', row: key, keyable: true }, 'make the mix keyable')) {
+      return { ok: false, reason: 'This mix cannot be keyed.' };
+    }
+    const after = useDagStore.getState().state;
+    const row = rowOfKey(chain ? chain.rows : stackOf(after, output), key);
+    const mix = row?.kind === 'node' ? mixOf(after, row, ctx, uiEvaluatorCache) : null;
+    if (mix?.kind === 'none' || !mix?.at) return { ok: false, reason: 'This mix cannot be keyed.' };
+    return keyParamFromTransient(mix.at.nodeId, mix.at.param, 1);
   }
 
   function openMenu(place: StackPlace, at: string) {
@@ -544,13 +569,13 @@ export function StackPanel({
 
   /**
    * What the selected row holds that its own settings don't say, under the list: one place to read
-   * it, not a line under every row. Not its influence: the row's badge shows one off its default,
-   * and the step's own settings, which open below (the stack frame's "its settings follow below"),
-   * edit it. A second, read-only copy of the number there would be a second home for it.
+   * it, not a line under every row. Its mix bar is here (#1894 S3): a layer's amount and mode have
+   * this one home (G6), so the step's own settings no longer carry an Influence row.
    */
   function renderSettings(): ReactNode {
     if (!picked) return null;
     const { row, view } = picked;
+    const mix = mixOf(state, row, ctx, uiEvaluatorCache);
     return (
       <div
         data-testid={`${p}-settings`}
@@ -564,6 +589,15 @@ export function StackPanel({
             {view.tag ? ` · ${view.tag}` : ''}
           </span>
         </p>
+        {mix ? (
+          <MixBar
+            key={row.key}
+            mix={mix}
+            p={p}
+            onMix={(edit) => run({ kind: 'mix', row: row.key, ...edit }, 'set the mix')}
+            onKey={() => keyMix(row.key)}
+          />
+        ) : null}
         {row.usedBy.length > 0 ? (
           <p data-testid={`${p}-usedby-${row.key}`} className="truncate">
             used by {row.usedBy.map((id) => nameOf(state, id)).join(', ')}
@@ -720,6 +754,175 @@ export function StackPanel({
       ) : null}
       {lane ? renderLane(lane) : renderRun(rows)}
       {renderSettings()}
+    </div>
+  );
+}
+
+type MixEdit = Omit<Extract<StackEdit, { kind: 'mix' }>, 'kind' | 'row'>;
+
+const MIX_INPUT =
+  'w-14 rounded border border-border bg-bg-2 px-1 py-0.5 font-mono text-[10px] text-fg tabular-nums';
+
+/**
+ * The mix bar (#1894 S3): the selected layer's amount and mode, read off its declared mix
+ * (`mixOf`). An amount with a holder is an animatable field (its diamond, keys, the value that
+ * renders); a wrapped step with no holder yet edits a plain number, and its ◇ makes it keyable. A
+ * layer with nothing to mix shows the bar dimmed and says why. Every write is a planned edit.
+ */
+function MixBar({
+  mix,
+  p,
+  onMix,
+  onKey,
+}: {
+  readonly mix: MixView;
+  readonly p: string;
+  readonly onMix: (edit: MixEdit) => boolean;
+  readonly onKey: () => RowKeyResult;
+}) {
+  if (mix.kind === 'none') {
+    return (
+      <div
+        data-testid={`${p}-mix`}
+        data-mix="none"
+        title={MIX_NONE_TEXT[mix.why]}
+        className="flex items-center gap-1 opacity-50"
+      >
+        <span>Mix</span>
+        <span data-testid={`${p}-mix-none`} aria-disabled="true">
+          —
+        </span>
+      </div>
+    );
+  }
+  // A layer's own amount is named by its param; a wrapped step's is its influence.
+  const label = mix.kind === 'own' && mix.at ? mix.at.param : 'influence';
+  return (
+    <div data-testid={`${p}-mix`} data-mix={mix.kind} className="flex flex-col gap-0.5">
+      {mix.amount === 'wired' ? (
+        <p data-testid={`${p}-mix-wired`}>{label} · driven by a wire</p>
+      ) : mix.at ? (
+        <MixAmount at={mix.at} label={label} base={mix.amount} p={p} onMix={onMix} />
+      ) : (
+        <MixAmountUnheld p={p} onMix={onMix} onKey={onKey} />
+      )}
+      {mix.modes.length > 0 ? (
+        <label className="flex items-center gap-1">
+          <span className="w-16 truncate">mode</span>
+          <select
+            data-testid={`${p}-mix-mode`}
+            value={mix.mode ?? ''}
+            onChange={(e) => onMix({ mode: e.currentTarget.value })}
+            className="rounded border border-border bg-bg-2 px-1 py-0.5 text-[10px] text-fg"
+          >
+            {mix.modes.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+    </div>
+  );
+}
+
+/** An amount that lives on a param: the shared animatable field, written through the plan. */
+function MixAmount({
+  at,
+  label,
+  base,
+  p,
+  onMix,
+}: {
+  readonly at: { readonly nodeId: string; readonly param: string };
+  readonly label: string;
+  readonly base: number;
+  readonly p: string;
+  readonly onMix: (edit: MixEdit) => boolean;
+}) {
+  const field = useAnimatableField<number>(at.nodeId, at.param, base, (amount) => {
+    onMix({ amount });
+  });
+  const set = (raw: number) => {
+    if (Number.isFinite(raw)) field.onEdit(Math.min(1, Math.max(0, raw)));
+  };
+  const shown = Number(field.effective.toFixed(3));
+  return (
+    <div className="flex items-center gap-1" {...{ [KEY_ROW_ATTR]: '' }}>
+      <ParamDiamond nodeId={at.nodeId} paramPath={at.param} value={base} />
+      <span className="w-14 truncate">{label}</span>
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={shown}
+        disabled={field.readOnly}
+        aria-label={label}
+        data-testid={`${p}-mix-slider`}
+        onChange={(e) => set(Number(e.currentTarget.value))}
+        className="min-w-0 flex-1 accent-accent"
+      />
+      <input
+        type="number"
+        min={0}
+        max={1}
+        step={0.01}
+        value={shown}
+        readOnly={field.readOnly}
+        aria-label={`${label} value`}
+        data-testid={`${p}-mix-amount`}
+        onChange={(e) => set(Number(e.currentTarget.value))}
+        className={MIX_INPUT}
+      />
+    </div>
+  );
+}
+
+/**
+ * A wrapped step's influence before anything holds it: 1, a plain number. Setting it off 1, or ◇,
+ * builds its small nodes (the planner's `mix` edit), and from then it is a `MixAmount`.
+ */
+function MixAmountUnheld({
+  p,
+  onMix,
+  onKey,
+}: {
+  readonly p: string;
+  readonly onMix: (edit: MixEdit) => boolean;
+  readonly onKey: () => RowKeyResult;
+}) {
+  const rowKey = useRowKeyer<HTMLButtonElement>(onKey);
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        ref={rowKey}
+        type="button"
+        {...{ [ROW_KEY_ATTR]: '' }}
+        data-testid={`${p}-mix-key`}
+        aria-label="Make influence keyable"
+        title="Make influence keyable"
+        onClick={() => onMix({ amount: 1, keyable: true })}
+        className="select-none px-0.5 text-[10px] leading-none text-fg/40 hover:text-record"
+      >
+        ◇
+      </button>
+      <span className="w-14 truncate">influence</span>
+      <input
+        type="number"
+        min={0}
+        max={1}
+        step={0.01}
+        defaultValue={1}
+        aria-label="influence value"
+        data-testid={`${p}-mix-amount`}
+        onChange={(e) => {
+          const value = Number(e.currentTarget.value);
+          if (Number.isFinite(value)) onMix({ amount: Math.min(1, Math.max(0, value)) });
+        }}
+        className={MIX_INPUT}
+      />
     </div>
   );
 }

@@ -99,7 +99,6 @@ export type ControlKey =
   | 'modifierStack'
   | 'materialStack'
   | 'materialLink'
-  | 'constraintStack'
   | 'driverStack'
   | 'curvePoints'
   | 'channelExtend'
@@ -249,9 +248,11 @@ export const SECTION_CONTROLS: Record<SectionId, readonly SectionControl[]> = {
     { key: 'boneMap', applies: (c) => c.ownsInput('boneMap'), placement: 'before' },
   ],
   channel: [],
-  // #312 / #316 — a constraint step's own influence, and the driver stacks (since #1818 both
-  // stacks are drawn by the one stack panel). Ungated: declaring the section is the assertion.
-  constraint: [{ key: 'constraintStack', applies: whenDeclared, placement: 'before' }],
+  // #1894 S3 — a constraint step's influence is the mix bar of the stack panel (the Constraints
+  // card), the one home of a layer's blend (G6); the step's own section holds only its params.
+  constraint: [],
+  // #316 — the driver stacks (since #1818 drawn by the one stack panel). Ungated: declaring the
+  // section is the assertion.
   driver: [{ key: 'driverStack', applies: whenDeclared, placement: 'before' }],
   // #321 — a Curve's control points. A variable-length vec3 list has no generic
   // row, so it renders through a dedicated control and is omitted below.

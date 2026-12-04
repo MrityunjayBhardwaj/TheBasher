@@ -102,12 +102,12 @@ const influenceKeys = (page: Page) =>
   });
 const said = (page: Page, text: string) => expect(page.getByText(text).first()).toBeVisible();
 
-test('I over the Influence row, at 1 with no diamond yet, wires the blend and keys it', async ({
+test('I over the influence in the mix bar, at 1 with no diamond yet, wires the blend and keys it', async ({
   page,
 }) => {
   await boot(page, false);
   await select(page, 'e_f');
-  await page.getByTestId('constraint-influence').hover();
+  await page.getByTestId('constraint-chain-mix-amount').hover();
   await page.keyboard.press('i');
   await expect.poll(() => influenceKeys(page).then((k) => k.length)).toBe(1);
 });
@@ -117,11 +117,11 @@ test('I over a keyed row adds keys and never removes one; the drawer is not need
 }) => {
   await boot(page, false);
   await select(page, 'e_f');
-  await page.getByTestId('constraint-influence-key').click();
+  await page.getByTestId('constraint-chain-mix-key').click();
   const diamond = page.getByTestId('inspector-diamond-e_f_influence_value-value');
   await expect(diamond).toBeVisible();
 
-  await page.getByTestId('constraint-influence').hover();
+  await page.getByTestId('constraint-chain-mix-amount').hover();
   await page.keyboard.press('i');
   await expect.poll(() => influenceKeys(page).then((k) => k.length)).toBe(1);
 

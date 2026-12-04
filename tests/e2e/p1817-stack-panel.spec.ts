@@ -138,9 +138,9 @@ test('the Constraints card builds, blends, reorders and cuts a chain, and the ob
   });
   await expectAt(page, 'n_box', [-4, 10, 0]);
 
-  // Influence 0.5 through the constraint's own row: half way, and the stack reads it as one row.
+  // Influence 0.5 through the mix bar: half way, and the stack reads it as one row.
   await select(page, 'FollowPath_1');
-  const influence = page.getByTestId('constraint-influence-input');
+  const influence = page.getByTestId('constraint-chain-mix-amount');
   await influence.scrollIntoViewIfNeeded();
   await influence.fill('0.5');
   await expectAt(page, 'n_box', [-2, 7, 0]);

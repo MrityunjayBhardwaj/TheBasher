@@ -337,7 +337,7 @@ describe('#1959 skipControls — a control drawn already is not drawn again; its
 
   it('activeControlKeys names exactly the controls the body draws', () => {
     expect([...activeControlKeys('modifier', ctx('Object'))]).toEqual(['modifierStack']);
-    expect([...activeControlKeys('constraint', ctx('Object'))]).toEqual(['constraintStack']);
+    expect([...activeControlKeys('constraint', ctx('Object'))]).toEqual([]);
     expect([...activeControlKeys('stack', ctx('Object'))]).toEqual(['constraintChain']);
   });
 

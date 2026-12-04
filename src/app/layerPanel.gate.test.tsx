@@ -6,12 +6,16 @@
 //        carries a plan's ops, and it builds no op of its own.
 //   G5 — a census of every chain declarer: placed in a stack, each draws ONE quiet row (icon, name,
 //        the eye exactly when its type has a mute), and the toolbar (▲ ▼ + ⧉ ✕) on that row alone,
-//        once selected. The mix bar's half of G5 comes with S3.
+//        once selected — with a mix bar matching its declared mix (S3): `own` and `wrap` editable,
+//        `none` dimmed.
+//   G6 — the order and blend controls live only in the stack panel: no other component writes a
+//        mix or a move, or sets an influence, and every component that mounts the panel hands it a
+//        lane or a chain.
 //
 // REF: issue #1894; src/app/StackPanel.tsx; src/app/layerView.ts; src/app/stackEdit.ts.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +31,7 @@ import { useDagStore } from '../core/dag/store';
 import { buildDefaultDagState } from '../core/project/default';
 import { registerAllNodes } from '../nodes/registerAll';
 import { StackPanel } from './StackPanel';
+import { rowLaneOfType } from './operatorChain';
 import { muteParamOf } from './stackEdit';
 import type { StackNodeRow } from './stackTree';
 import { useSelectionStore } from './stores/selectionStore';
@@ -122,6 +127,9 @@ describe('G5 — every chain declarer draws one quiet row, and the toolbar when 
 
   it('covers every declarer', () => {
     const all = chainDeclarers();
+    // Each mix kind is in the census, so no branch of the bar goes unchecked.
+    const kinds = new Set(all.map((t) => getNodeType(t)!.chain!.mix.kind));
+    expect([...kinds].sort()).toEqual(['none', 'own', 'wrap']);
     expect(all.length).toBeGreaterThanOrEqual(15);
     for (const type of all) {
       const { state, row } = placed(type);
@@ -144,7 +152,78 @@ describe('G5 — every chain declarer draws one quiet row, and the toolbar when 
         expect(q(`stack-${edit}-${k}`), `${type} ${edit}`).not.toBeNull();
       }
       expect(q(`stack-settings-type-${k}`), type).not.toBeNull();
+      // The mix bar, as declared: an amount (and the lane's modes) where the layer mixes, a dimmed
+      // bar and no amount where it has nothing to mix.
+      const mix = getNodeType(type)!.chain!.mix;
+      expect(q('stack-mix')?.getAttribute('data-mix'), type).toBe(mix.kind);
+      const amount = q('stack-mix-amount') as HTMLInputElement | null;
+      if (mix.kind === 'none') {
+        expect(amount, type).toBeNull();
+        expect(q('stack-mix-none'), type).not.toBeNull();
+        expect(q('stack-mix')?.getAttribute('title'), type).toMatch(/\S/);
+      } else {
+        expect(amount, type).not.toBeNull();
+        expect(amount!.readOnly || amount!.disabled, type).toBe(false);
+        const lane = rowLaneOfType(type);
+        const modes = (lane ? LAYER_LANES[lane]?.modes : undefined) ?? [];
+        const select = q('stack-mix-mode') as HTMLSelectElement | null;
+        if (modes.length > 0 && mix.kind === 'own') {
+          expect(
+            [...select!.options].map((o) => o.value),
+            type,
+          ).toEqual([...modes]);
+        } else expect(select, type).toBeNull();
+      }
       act(() => useSelectionStore.getState().select(null));
     }
+  });
+});
+
+/** Every component file under src, comments stripped, by path. */
+function components(): Map<string, string> {
+  const root = join(__dirname, '..');
+  const out = new Map<string, string>();
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith('.tsx') && !/\.test\.tsx$|^tmp-/.test(name)) {
+        const code = readFileSync(path, 'utf8')
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/\/\/.*$/gm, '');
+        out.set(relative(root, path), code);
+      }
+    }
+  };
+  walk(root);
+  return out;
+}
+
+describe('G6 — order and blend are the stack panel’s alone', () => {
+  const files = components();
+
+  it('reads a real census', () => {
+    expect(files.size).toBeGreaterThan(100);
+    expect(files.has('app/StackPanel.tsx')).toBe(true);
+  });
+
+  it('no other component writes a mix, moves a row, or sets an influence', () => {
+    const writers = (re: RegExp) =>
+      [...files].filter(([, code]) => re.test(code)).map(([path]) => path);
+    expect(writers(/kind:\s*'mix'/)).toEqual(['app/StackPanel.tsx']);
+    expect(writers(/kind:\s*'move'/)).toEqual(['app/StackPanel.tsx']);
+    expect(writers(/\bsetInfluenceOps\(/)).toEqual([]);
+  });
+
+  it('every component that mounts the panel hands it a lane or a chain', () => {
+    const mounts: string[] = [];
+    for (const [path, code] of files) {
+      for (const tag of code.match(/<StackPanel\b[^>]*>/g) ?? []) {
+        mounts.push(path);
+        expect(tag, path).toMatch(/\b(lane|chain)=/);
+      }
+    }
+    // The three cards that hold it: constraints, data (modifiers and materials), drivers.
+    expect(mounts.length).toBeGreaterThanOrEqual(4);
   });
 });
