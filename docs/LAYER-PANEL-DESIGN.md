@@ -12,8 +12,13 @@ Status: **approved by the user on 2026-12-03.** S0 (as S0a `f70f116c` and S0b `1
   offers the Image Layer's four blend modes, and registration checks that an `own` mix names a
   number amount and a mode taking every mode its lane offers (G1 for `own`). A pose layer declares
   no chain, so it shows no bar yet: that is #1927's, on these rows.
+- **S4:** the "What changes this" section (built as #1940) already listed every lane on the object
+  with a count, and each row opened the editor it is edited in. What it lacked was opening a whole
+  stack: each lane's header is now a button that turns the frame to that stack on the object, or
+  opens its drawer tab, with no row chosen. Drivers have no stack on the object, so their header
+  opens the top driver.
 
-S4 is next. §2 below records the code as measured when this note was
+All slices of this run are built. §2 below records the code as measured when this note was
 written (2026-11-13), before those slices landed. The rules it builds on were decided by the user on
 2026-11-12 and 2026-11-13 and are recorded in #1805, "The panel: one layer contract". This note
 settles what those rules leave open: **where a layer's wrapper lives in the graph**, how the panel
