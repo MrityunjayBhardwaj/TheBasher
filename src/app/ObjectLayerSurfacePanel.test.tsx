@@ -18,7 +18,7 @@ import type { Op } from '../core/dag/types';
 import { buildDefaultDagState } from '../core/project/default';
 import { registerAllNodes } from '../nodes/registerAll';
 import { buildCrateMockup } from '../test-utils/crateMockup';
-import { ObjectLayerSurfacePanel, type LayerRowPick } from './ObjectLayerSurfacePanel';
+import { groupPickOf, ObjectLayerSurfacePanel, type LayerRowPick } from './ObjectLayerSurfacePanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -177,6 +177,41 @@ describe('ObjectLayerSurfacePanel — a click emits the row pick and writes noth
     expect(picks[0].objectId).toBe(crateId);
     expect(picks[0].rowNodeId).not.toBeNull(); // routes by node
     expect(picks[0].paramPath).toBeNull(); // structural rows carry no param path
+  });
+});
+
+describe('ObjectLayerSurfacePanel — a group header opens its stack (#1894 S4)', () => {
+  it('each header shows its count and emits the lane on the object, no row, and writes nothing', () => {
+    const picks: LayerRowPick[] = [];
+    const m = buildCrateMockup(buildDefaultDagState());
+    const crateId = (m.crate as { node: string }).node;
+    show(m.state, crateId, (p) => picks.push(p));
+    const afterShow = useDagStore.getState().state;
+    const rows = container.querySelectorAll('[data-testid="object-layer-row-modifier"]').length;
+    expect(rows).toBeGreaterThan(0);
+    expect(el('object-layer-open-modifier')?.textContent).toContain(String(rows));
+    act(() => el('object-layer-open-modifier')!.click());
+    act(() => el('object-layer-open-constraint')!.click());
+    expect(picks).toEqual([
+      { lane: 'modifier', objectId: crateId, rowNodeId: null, paramPath: null },
+      { lane: 'constraint', objectId: crateId, rowNodeId: null, paramPath: null },
+    ]);
+    expect(useDagStore.getState().state).toBe(afterShow);
+  });
+
+  it('drivers have no object-level stack, so their header opens the top driver', () => {
+    const group = {
+      lane: 'driver' as const,
+      count: 2,
+      rows: [{ nodeId: 'drv_top' }, { nodeId: 'drv_low' }],
+    } as unknown as Parameters<typeof groupPickOf>[0];
+    expect(groupPickOf(group, 'obj')).toEqual({
+      lane: 'driver',
+      objectId: 'obj',
+      rowNodeId: 'drv_top',
+      paramPath: null,
+    });
+    expect(groupPickOf({ ...group, lane: 'modifier' } as typeof group, 'obj').rowNodeId).toBeNull();
   });
 });
 

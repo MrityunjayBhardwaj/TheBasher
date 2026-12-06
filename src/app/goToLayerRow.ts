@@ -17,6 +17,9 @@
 //   - strip: the NLA tab, with the object selected (a synthetic strip has no node of its own).
 //   - pose: the Anim Layers tab, with the object selected (the tab reads the selected character).
 //
+// A group's header emits its lane with `rowNodeId: null` (#1894 S4): the same routes, on the object,
+// with no row chosen — the frame turns to the lane's stack, or its drawer tab opens.
+//
 // `layerRowRoute` is the pure decision and `goToLayerRow` applies it, so the routing is tested
 // without the stores.
 //

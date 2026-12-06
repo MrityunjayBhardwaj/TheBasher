@@ -84,4 +84,23 @@ describe('layerRowRoute', () => {
   it('a param that only starts like a material word is not a material', () => {
     expect(layerRowRoute(pick('channel', 'ch', 'materialness')).stack).toBeNull();
   });
+
+  it('a header pick (no row) opens the lane on the object: its stack, or its drawer tab (#1894 S4)', () => {
+    expect(layerRowRoute(pick('modifier', null, null))).toMatchObject({
+      select: 'obj',
+      stack: 'modifiers',
+    });
+    expect(layerRowRoute(pick('constraint', null, null))).toMatchObject({
+      select: 'obj',
+      stack: 'constraints',
+    });
+    expect(layerRowRoute(pick('channel', null, null))).toEqual({
+      select: 'obj',
+      stack: null,
+      drawer: 'curve',
+      activeChannel: null,
+    });
+    expect(layerRowRoute(pick('strip', null, null)).drawer).toBe('nla');
+    expect(layerRowRoute(pick('pose', null, null)).drawer).toBe('animLayers');
+  });
 });
