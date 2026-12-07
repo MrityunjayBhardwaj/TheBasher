@@ -21,7 +21,7 @@
 //
 // REF: issue #1956; design board 14d; src/timeline/animLayersModel.ts.
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDagStore } from '../core/dag/store';
 import { useSelectionStore } from '../app/stores/selectionStore';
 import { useTimeStore } from '../app/stores/timeStore';
@@ -44,7 +44,9 @@ import {
   deleteLayerPlan,
   filterLayerRows,
   layerToggleArgs,
+  moveLayerPlan,
   poseStackRows,
+  type LayerMove,
   type AnimLayerRow,
   type LayerToggle,
 } from './animLayersModel';
@@ -93,6 +95,23 @@ export function AnimLayersPane() {
   const [filter, setFilter] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // #1927 — PageUp / PageDown (Shift: to the top / bottom) move the picked layer while the pointer is
+  // over the layer list, as Blender's NLA editor moves tracks over its track region. Not while a
+  // field is being typed in: there the keys belong to the field.
+  const hovered = useRef(false);
+  const moveRef = useRef<(where: LayerMove) => void>(() => undefined);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!hovered.current || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      e.preventDefault();
+      const up = e.key === 'PageUp';
+      moveRef.current(e.shiftKey ? (up ? 'top' : 'bottom') : up ? 'up' : 'down');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const rows = useMemo(() => filterLayerRows(view.rows, filter), [view.rows, filter]);
   const all = [...view.rows, ...(view.base ? [view.base] : [])];
@@ -159,6 +178,17 @@ export function AnimLayersPane() {
     setPicked(null);
   }
 
+  // One road for ▲ ▼ and the keys: the planner's move, through the model (`moveLayerPlan`).
+  function onMove(where: LayerMove, row: AnimLayerRow | null = current) {
+    if (!row) return;
+    const plan = moveLayerPlan(useDagStore.getState().state, subject, row.id, where);
+    if (!plan.ok) return setNotice(plan.reason);
+    setNotice(null);
+    run(plan.ops, 'move pose layer');
+    setPicked(row.id);
+  }
+  moveRef.current = (where) => onMove(where);
+
   // The footer flips the picked layer; a row's eye and S chip flip their own row. One road either
   // way: the agent's layer-state verb (#1927).
   function onToggle(field: LayerToggle, row: AnimLayerRow | null = current) {
@@ -186,7 +216,13 @@ export function AnimLayersPane() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="relative" style={{ height: lanesHeight }}>
+        <div
+          data-testid="anim-layers-list"
+          className="relative"
+          style={{ height: lanesHeight }}
+          onMouseEnter={() => (hovered.current = true)}
+          onMouseLeave={() => (hovered.current = false)}
+        >
           {/* The ruler row: the filter over the rows, the time ruler over the lanes. */}
           <div
             className="absolute left-0 top-0 flex items-center border-b border-r border-border px-2.5"
@@ -214,6 +250,7 @@ export function AnimLayersPane() {
               selected={current?.id === row.id}
               onPick={() => setPicked(row.id)}
               onToggle={(field) => onToggle(field, row)}
+              onMove={(where) => onMove(where, row)}
             />
           ))}
           <BaseBand
@@ -390,6 +427,7 @@ function LayerBand({
   selected,
   onPick,
   onToggle,
+  onMove,
 }: {
   row: AnimLayerRow;
   stackRow: StackNodeRow | null;
@@ -398,6 +436,7 @@ function LayerBand({
   selected: boolean;
   onPick: () => void;
   onToggle: (field: LayerToggle) => void;
+  onMove: (where: LayerMove) => void;
 }) {
   const state = useDagStore((s) => s.state);
   const layer = row.kind === 'layer';
@@ -422,6 +461,30 @@ function LayerBand({
             >
               {layer ? (
                 <>
+                  {/* The picked row's ▲ ▼, as the stack panel's selected row has them: up is
+                      later, applied after (#1927). */}
+                  {selected ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid={`anim-layers-up-${row.id}`}
+                        className={ROW_BTN}
+                        title="Move up: applied later (PageUp; Shift+PageUp to the top)"
+                        onClick={() => onMove('up')}
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`anim-layers-down-${row.id}`}
+                        className={ROW_BTN}
+                        title="Move down: applied earlier (PageDown; Shift+PageDown to the bottom)"
+                        onClick={() => onMove('down')}
+                      >
+                        ▼
+                      </button>
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     data-testid={`anim-layers-solo-${row.id}`}
@@ -432,9 +495,10 @@ function LayerBand({
                         ? 'Unsolo: the other layers play again'
                         : 'Solo: every layer not soloed is silent'
                     }
+                    aria-label="Solo"
                     onClick={() => onToggle('solo')}
                   >
-                    S
+                    ★
                   </button>
                   <ParamDiamond
                     nodeId={row.id}

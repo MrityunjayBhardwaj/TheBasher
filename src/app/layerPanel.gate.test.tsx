@@ -211,7 +211,7 @@ describe('G6 — order and blend are the stack panel’s alone', () => {
     const writers = (re: RegExp) =>
       [...files].filter(([, code]) => re.test(code)).map(([path]) => path);
     expect(writers(/kind:\s*'mix'/)).toEqual(['app/StackPanel.tsx']);
-    expect(writers(/kind:\s*'move'/)).toEqual(['app/StackPanel.tsx']);
+    // Moves are censused across every source file below, where the pose lane's owner lives (#1927).
     expect(writers(/\bsetInfluenceOps\(/)).toEqual([]);
   });
 
@@ -249,5 +249,50 @@ describe('one layer row, two containers (#1927)', () => {
       expect(code, path).not.toMatch(/-badge-\$\{/);
       expect(code, path).not.toMatch(/view\.muted \? '◌' : '●'/);
     }
+  });
+});
+
+/** Every non-test source file under src, `.ts` and `.tsx`, comments stripped, by path. */
+function sources(): Map<string, string> {
+  const root = join(__dirname, '..');
+  const out = new Map<string, string>();
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$|^tmp-|\.d\.ts$/.test(name)) {
+        const code = readFileSync(path, 'utf8')
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/\/\/.*$/gm, '');
+        out.set(relative(root, path), code);
+      }
+    }
+  };
+  walk(root);
+  return out;
+}
+
+// #1927 — G6 is "one owner of order per lane", not "one file": the stack panel owns the static
+// lanes (modifiers, constraints, materials, drivers), and the Anim Layers tab owns the pose lane,
+// as Blender's NLA editor owns its tracks' order. Both run the planner's one `move` edit. A third
+// place that moves rows is what this reds on.
+describe('G6 — one owner of order per lane (#1927)', () => {
+  const files = sources();
+
+  it('reads a real census, .ts and .tsx', () => {
+    expect(files.size).toBeGreaterThan(500);
+    expect(files.has('app/stackEdit.ts')).toBe(true);
+  });
+
+  it('only the planner, the stack panel and the Anim Layers model name a move', () => {
+    const movers = [...files]
+      .filter(([, code]) => /kind:\s*'move'/.test(code))
+      .map(([path]) => path)
+      .sort();
+    expect(movers).toEqual([
+      'app/StackPanel.tsx', // the static lanes' owner
+      'app/stackEdit.ts', // the planner: where the edit is defined and done
+      'timeline/animLayersModel.ts', // the pose lane's owner, for the Anim Layers tab
+    ]);
   });
 });

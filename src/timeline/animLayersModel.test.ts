@@ -21,6 +21,7 @@ import {
   deleteLayerPlan,
   filterLayerRows,
   layerToggleArgs,
+  moveLayerPlan,
   type AnimLayerRow,
 } from './animLayersModel';
 import { getMutator, registerAllMutators } from '../agent/mutators';
@@ -286,5 +287,58 @@ describe('layerToggleArgs (#1927 — the footer speaks the agent’s layer-state
     expect(m!.build(parsed.data as never, {} as never, {} as never)).toEqual([
       { type: 'setParam', nodeId: 'L1', paramPath: 'solo', value: true },
     ]);
+  });
+});
+
+// #1927 — order is edited in the tab, as Blender's NLA editor orders its own tracks (Track → Move):
+// up / down one place, to the top / bottom, never under the locked base.
+describe('moveLayerPlan — the tab reorders layers', () => {
+  async function three() {
+    const { state: s0, armature, base } = await bar();
+    const a = added(s0, armature);
+    const b = added(a.state, armature);
+    const c = added(b.state, armature);
+    // Top applied last: c (newest) on top, then b, then a, then the base.
+    expect(poseLayerChain(c.state.nodes as never, armature).layers).toEqual([
+      c.id,
+      b.id,
+      a.id,
+      base,
+    ]);
+    return { state: c.state, armature, base, a: a.id, b: b.id, c: c.id };
+  }
+  const moved = (
+    state: DagState,
+    armature: string,
+    id: string,
+    where: 'up' | 'down' | 'top' | 'bottom',
+  ) => {
+    const plan = moveLayerPlan(state, armature, id, where);
+    if (!plan.ok) throw new Error(plan.reason);
+    return apply(state, plan.ops);
+  };
+  const order = (state: DagState, armature: string) =>
+    poseLayerChain(state.nodes as never, armature).layers;
+
+  it('up and down move one place; top and bottom go to the ends above the base', async () => {
+    const { state, armature, base, a, b, c } = await three();
+    expect(order(moved(state, armature, a, 'up'), armature)).toEqual([c, a, b, base]);
+    expect(order(moved(state, armature, c, 'down'), armature)).toEqual([b, c, a, base]);
+    expect(order(moved(state, armature, a, 'top'), armature)).toEqual([a, c, b, base]);
+    expect(order(moved(state, armature, c, 'bottom'), armature)).toEqual([b, a, c, base]);
+  });
+
+  it('refuses past either end, the base itself, and a node that is no layer here, saying why', async () => {
+    const { state, armature, base, a, c } = await three();
+    expect(moveLayerPlan(state, armature, c, 'up')).toMatchObject({ ok: false, reason: /on top/ });
+    expect(moveLayerPlan(state, armature, c, 'top')).toMatchObject({ ok: false });
+    // The lowest layer stays above the base: a layer under it would be what the base overrides.
+    expect(moveLayerPlan(state, armature, a, 'down')).toMatchObject({
+      ok: false,
+      reason: /lowest layer above the base/,
+    });
+    expect(moveLayerPlan(state, armature, a, 'bottom')).toMatchObject({ ok: false });
+    expect(moveLayerPlan(state, armature, base, 'up')).toMatchObject({ ok: false });
+    expect(moveLayerPlan(state, armature, 'nope', 'up')).toMatchObject({ ok: false });
   });
 });

@@ -310,3 +310,46 @@ test('Mute and Solo flip the picked layer’s own state, and the base offers nei
   await expect(page.getByTestId('anim-layers-mute')).toBeDisabled();
   await expect(page.getByTestId('anim-layers-solo')).toBeDisabled();
 });
+
+// #1927 — order is edited here, as Blender's NLA editor orders its tracks in its own list: ▲ ▼ on the
+// picked row, PageUp / PageDown over the list (Shift: to the top / bottom), never under the base.
+test('the picked layer moves with ▲ ▼ and PageUp / PageDown, and never under the base', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { armature, base } = await importBar(page);
+  await select(page, armature);
+  await openTab(page);
+  await page.getByTestId('anim-layers-add').click();
+  await page.getByTestId('anim-layers-add').click();
+  const [top, lower] = await chain(page, armature);
+
+  // ▲ on the lower layer: it is now applied last, on top.
+  await page.getByTestId(`anim-layers-layer-name-${lower}`).click();
+  await page.getByTestId(`anim-layers-up-${lower}`).click();
+  await expect.poll(() => chain(page, armature)).toEqual([lower, top, base]);
+  await expect(page.getByTestId(`anim-layers-row-${lower}`)).toHaveAttribute(
+    'data-selected',
+    'true',
+  );
+
+  // PageDown over the list moves it back; Shift+PageUp sends it to the top again.
+  await page.getByTestId('anim-layers-list').hover();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => chain(page, armature)).toEqual([top, lower, base]);
+  await page.keyboard.press('Shift+PageUp');
+  await expect.poll(() => chain(page, armature)).toEqual([lower, top, base]);
+
+  // The lowest layer cannot go under the base: refused, said, nothing moved.
+  await page.getByTestId(`anim-layers-layer-name-${top}`).click();
+  await page.getByTestId(`anim-layers-down-${top}`).click();
+  await expect(page.getByTestId('anim-layers-notice')).toContainText('lowest layer above the base');
+  expect(await chain(page, armature)).toEqual([lower, top, base]);
+
+  // One move is one undo step.
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => chain(page, armature)).toEqual([top, lower, base]);
+  await page.getByTestId('anim-layers').screenshot({
+    path: test.info().outputPath('p1956-anim-layers-reorder.png'),
+  });
+});

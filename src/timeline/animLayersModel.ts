@@ -219,6 +219,50 @@ export function deleteLayerPlan(state: DagState, subject: string, layerId: strin
     : { ok: false, reason: plan.reason };
 }
 
+/** Where a layer moves to, as the NLA editor's Track → Move names them (#1927). */
+export type LayerMove = 'up' | 'down' | 'top' | 'bottom';
+
+/**
+ * #1927 — reorder a layer, as Blender's NLA editor does in its own track list (Track → Move, PageUp
+ * / PageDown, with Shift to the top / bottom). The pose lane's one owner of order is this tab, as the
+ * stack panel is for the static lanes, and the edit is the planner's one `move`: the same edit, one
+ * undo step, the same refusals. Up is later (toward the top, applied last). A layer never goes
+ * under the locked base: the base is the character's own motion, read off the rest pose, and a
+ * layer below it would be what the base overrides.
+ */
+export function moveLayerPlan(
+  state: DagState,
+  subject: string,
+  layerId: string,
+  where: LayerMove,
+): AnimLayerPlan {
+  const chain = poseLayerChain(state.nodes as never, subject);
+  if (layerId === chain.base) {
+    return { ok: false, reason: 'The base stays at the bottom; a bind replaces it.' };
+  }
+  const run = (poseLane(state, subject)?.rows ?? []).filter(
+    (r): r is StackNodeRow => r.kind === 'node',
+  );
+  const at = run.findIndex((r) => r.nodeId === layerId);
+  if (at < 0) return { ok: false, reason: 'That is not a layer of this character.' };
+  const baseAt = run.findIndex((r) => r.nodeId === chain.base);
+  const lowest = (baseAt < 0 ? run.length : baseAt) - 1;
+  const to = where === 'up' ? at - 1 : where === 'down' ? at + 1 : where === 'top' ? 0 : lowest;
+  const upward = where === 'up' || where === 'top';
+  if (to < 0 || to > lowest || to === at) {
+    return {
+      ok: false,
+      reason: upward
+        ? 'It is already on top: applied last.'
+        : 'It is already the lowest layer above the base.',
+    };
+  }
+  const plan = planStackEdit(state, outputOf(subject), { kind: 'move', row: run[at].key, to });
+  return plan.ok
+    ? { ok: true, ops: plan.ops, nodeId: layerId }
+    : { ok: false, reason: plan.reason };
+}
+
 /** The bake verb's spec for Bake down at `layerId`, or null where there is nothing to bake down. */
 export function bakeDownArgs(
   state: DagState,
