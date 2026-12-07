@@ -158,7 +158,7 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   expect(head!.y + head!.height).toBeGreaterThanOrEqual(lane!.y + lane!.height);
 
   // Pick the lower layer and edit its weight in the tab: it is the layer's own param.
-  await page.getByTestId(`anim-layers-row-${lower}`).getByRole('button').click();
+  await page.getByTestId(`anim-layers-layer-name-${lower}`).click();
   await expect(page.getByTestId(`anim-layers-row-${lower}`)).toHaveAttribute(
     'data-selected',
     'true',
@@ -168,7 +168,8 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
     .getByTestId(`inspector-input-${lower}-weight`);
   await weight.fill('0.4');
   await expect.poll(async () => (await params(page, lower))?.weight).toBe(0.4);
-  await expect(page.getByTestId(`anim-layers-row-${lower}`)).toContainText('0.40');
+  // The shared row says what is not its default: here, the weight.
+  await expect(page.getByTestId(`anim-layers-layer-badge-${lower}`)).toContainText('weight 0.4');
   await expect(page.getByTestId(`anim-layers-lane-${lower}`)).toHaveAttribute(
     'data-keyed',
     'false',
@@ -187,8 +188,8 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   expect(await chain(page, armature)).toEqual([top, lower, base]);
 
   // A layer whose weight is keyed says so in its lane, and draws no curve it does not have. The keys
-  // are written as the layer holds them (a `weight` channel inside it): keying the weight from its
-  // row does nothing yet (#1958), so this spec does not press I.
+  // are written as the layer holds them (a `weight` channel inside it). Pressing I on the weight
+  // writes the same thing; that road is p1958's, so this spec writes the curve directly.
   await page.evaluate((id) => {
     const dag = (window as unknown as W).__basher_dag.getState();
     dag.dispatchAtomic(
@@ -218,7 +219,7 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   await expect(page.getByTestId('anim-layers').locator('svg polyline')).toHaveCount(0);
 
   // Delete takes the top layer out and joins the wire back up.
-  await page.getByTestId(`anim-layers-row-${top}`).getByRole('button').click();
+  await page.getByTestId(`anim-layers-layer-name-${top}`).click();
   await page.getByTestId('anim-layers-delete').click();
   await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(1);
   expect(await chain(page, armature)).toEqual([lower, base]);
@@ -229,7 +230,7 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   await expect(page.getByTestId('anim-layers-bake')).toBeDisabled();
 
   // Bake down at the remaining layer: it and the base are folded into a new base and muted.
-  await page.getByTestId(`anim-layers-row-${lower}`).getByRole('button').click();
+  await page.getByTestId(`anim-layers-layer-name-${lower}`).click();
   await page.getByTestId('anim-layers-bake').click();
   await expect.poll(async () => (await params(page, lower))?.mute).toBe(true);
   expect((await params(page, base))?.mute).toBe(true);
@@ -266,24 +267,43 @@ test('Mute and Solo flip the picked layer’s own state, and the base offers nei
   await expect(mute).toHaveText('Mute');
   await mute.click();
   await expect.poll(async () => (await params(page, layer))?.mute).toBe(true);
-  await expect(page.getByTestId(`anim-layers-muted-${layer}`)).toBeVisible();
+  // The row's eye says it too: the shared row's mute, drawn hidden.
+  await expect(page.getByTestId(`anim-layers-layer-mute-${layer}`)).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(mute).toHaveText('Unmute');
   await expect(mute).toHaveAttribute('aria-pressed', 'true');
 
   const solo = page.getByTestId('anim-layers-solo');
   await solo.click();
   await expect.poll(async () => (await params(page, layer))?.solo).toBe(true);
-  await expect(page.getByTestId(`anim-layers-solo-${layer}`)).toBeVisible();
+  await expect(page.getByTestId(`anim-layers-solo-${layer}`)).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // One field per click: the mute is left as it was.
   expect((await params(page, layer))?.mute).toBe(true);
 
   await mute.click();
   await expect.poll(async () => (await params(page, layer))?.mute).toBe(false);
-  await expect(page.getByTestId(`anim-layers-muted-${layer}`)).toHaveCount(0);
+  await expect(page.getByTestId(`anim-layers-layer-mute-${layer}`)).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await expect(page.getByTestId('anim-layers-notice')).toHaveCount(0);
   await page.getByTestId('anim-layers').screenshot({
     path: test.info().outputPath('p1956-anim-layers-solo.png'),
   });
+
+  // The row's own eye and S chip flip that row, by the same verb (#1927: the shared row's eye, and the
+  // solo the lanes add to it).
+  await page.getByTestId(`anim-layers-layer-mute-${layer}`).click();
+  await expect.poll(async () => (await params(page, layer))?.mute).toBe(true);
+  await page.getByTestId(`anim-layers-solo-${layer}`).click();
+  await expect.poll(async () => (await params(page, layer))?.solo).toBe(false);
+  await page.getByTestId(`anim-layers-layer-mute-${layer}`).click();
+  await expect.poll(async () => (await params(page, layer))?.mute).toBe(false);
 
   // The base, picked: both are off again.
   await page.getByTestId('anim-layers-base').getByRole('button').click();

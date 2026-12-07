@@ -227,3 +227,27 @@ describe('G6 — order and blend are the stack panel’s alone', () => {
     expect(mounts.length).toBeGreaterThanOrEqual(4);
   });
 });
+
+// #1927 — design board 14d: one row component, two containers. The stack panel (a static list) and
+// the Anim Layers lanes (time-aware) both draw a layer through `LayerRow`, and nothing else draws
+// one: a second hand-made row is how the two views drifted before (the tab drew its own weight and
+// mode, and its weight could not be keyed, #1958).
+describe('one layer row, two containers (#1927)', () => {
+  const files = components();
+
+  it('the stack panel and the Anim Layers lanes both draw their rows as <LayerRow>', () => {
+    const drawers = [...files]
+      .filter(([, code]) => /<LayerRow\b/.test(code))
+      .map(([path]) => path)
+      .sort();
+    expect(drawers).toEqual(['app/StackPanel.tsx', 'timeline/AnimLayersPane.tsx']);
+  });
+
+  it('neither container draws a layer’s name, badge or eye itself', () => {
+    for (const path of ['app/StackPanel.tsx', 'timeline/AnimLayersPane.tsx']) {
+      const code = files.get(path)!;
+      expect(code, path).not.toMatch(/-badge-\$\{/);
+      expect(code, path).not.toMatch(/view\.muted \? '◌' : '●'/);
+    }
+  });
+});

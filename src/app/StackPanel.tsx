@@ -57,9 +57,7 @@ import { ParamDiamond } from './ParamDiamond';
 import { useAnimatableField } from './animate/useAnimatableField';
 import { keyParamFromTransient } from './animate/autoKeyCommit';
 import { KEY_ROW_ATTR, ROW_KEY_ATTR, useRowKeyer, type RowKeyResult } from './animate/rowKey';
-
-const BTN =
-  'rounded border border-border px-1.5 py-0.5 text-fg hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:hover:border-border disabled:hover:text-fg';
+import { LayerRow, ROW_BTN as BTN } from './LayerRow';
 const CHIP =
   'rounded border border-dashed border-border px-1.5 py-0.5 text-fg-dim hover:border-accent hover:text-accent';
 
@@ -376,39 +374,24 @@ export function StackPanel({
     const addAt = `${row.key}:above`;
     return (
       <div key={row.key} className="flex flex-col gap-0.5">
-        <div
-          data-testid={`${p}-row-${row.key}`}
-          data-row-key={row.nodeId}
-          draggable={editable && !chain}
-          onDragStart={(e) => {
-            setDragging(row.key);
-            e.dataTransfer?.setData('text/plain', row.key);
+        <LayerRow
+          prefix={p}
+          rowKey={row.key}
+          nodeId={row.nodeId}
+          view={view}
+          active={active}
+          onSelect={() => select(row.nodeId)}
+          onMute={editable ? () => run({ kind: 'mute', row: row.key }, 'stack: mute') : null}
+          rowProps={{
+            draggable: editable && !chain,
+            onDragStart: (e) => {
+              setDragging(row.key);
+              e.dataTransfer?.setData('text/plain', row.key);
+            },
+            onDragEnd: () => setDragging(null),
+            ...(editable && !chain ? dropOn({ above: row.key }) : {}),
           }}
-          onDragEnd={() => setDragging(null)}
-          {...(editable && !chain ? dropOn({ above: row.key }) : {})}
-          className={`group flex items-center gap-1 rounded border px-1 py-0.5 ${
-            active ? 'border-accent bg-bg-2' : 'border-border'
-          }`}
         >
-          <span data-testid={`${p}-icon-${row.key}`} aria-hidden className="w-3 text-fg-dim">
-            {view.icon}
-          </span>
-          <button
-            type="button"
-            onClick={() => select(row.nodeId)}
-            className={`flex-1 truncate text-left ${view.muted ? 'text-fg/60 line-through' : 'text-fg'}`}
-            title={`${view.name} · ${view.type}`}
-          >
-            {view.name}
-          </button>
-          {view.badge ? (
-            <span
-              data-testid={`${p}-badge-${row.key}`}
-              className="shrink-0 rounded bg-bg-2 px-1 text-fg-dim"
-            >
-              {view.badge}
-            </span>
-          ) : null}
           {named === row.nodeId ? (
             <button
               type="button"
@@ -487,19 +470,7 @@ export function StackPanel({
               </button>
             </span>
           ) : null}
-          {editable && view.muted !== null ? (
-            <button
-              type="button"
-              data-testid={`${p}-mute-${row.key}`}
-              aria-pressed={view.muted}
-              className={BTN}
-              title={view.muted ? 'Show (re-enable)' : 'Hide (bypass)'}
-              onClick={() => run({ kind: 'mute', row: row.key }, 'stack: mute')}
-            >
-              {view.muted ? '◌' : '●'}
-            </button>
-          ) : null}
-        </div>
+        </LayerRow>
         {menuFor(addAt)}
         {row.template ? (
           <div className="ml-3 flex flex-col gap-0.5">

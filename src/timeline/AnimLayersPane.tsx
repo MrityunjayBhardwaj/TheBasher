@@ -3,8 +3,9 @@
 //
 // A CONTAINER, not a row. The rows show each layer as it is today (name, blend mode, weight, solo,
 // mute) and the selected layer's settings are the shared param rows (`ParamRow`), so editing one here
-// is editing the layer itself: one source, two views. (Keying the weight from its row does nothing
-// yet anywhere, #1958; it is the shared row's to wire, not this tab's.) The parts of the
+// is editing the layer itself: one source, two views. (Keying the weight from its row keys it inside
+// the layer, as everywhere the shared row is drawn: the layer declares where its weight's keys live,
+// #1958.) The parts of the
 // shared layer row being built on its own track (an influence slider in the row, the key dot, the
 // keyed weight curve drawn in the lane, per-bone values) are NOT drawn here; a lane says plainly
 // whether its weight is keyed instead of drawing a curve it does not have.
@@ -27,6 +28,13 @@ import { useTimeStore } from '../app/stores/timeStore';
 import { useNotificationStore } from '../app/stores/notificationStore';
 import { dispatchMutatorFromUI } from '../app/animate/dispatchMutator';
 import { ParamRow } from '../app/NPanel';
+import { LayerRow, ROW_BTN } from '../app/LayerRow';
+import { ParamDiamond } from '../app/ParamDiamond';
+import { usePlayheadFor } from '../app/animate/usePlayheadFor';
+import { rowView } from '../app/stackPanelModel';
+import { uiEvaluatorCache } from '../app/uiEvaluatorCache';
+import type { EvalCtx } from '../core/dag/types';
+import type { StackNodeRow } from '../app/stackTree';
 import { nodeDisplayName } from '../app/sceneTreeWalk';
 import { useTimelineSpan } from './timelineSpan';
 import {
@@ -36,6 +44,7 @@ import {
   deleteLayerPlan,
   filterLayerRows,
   layerToggleArgs,
+  poseStackRows,
   type AnimLayerRow,
   type LayerToggle,
 } from './animLayersModel';
@@ -51,8 +60,6 @@ const LAYER_SETTINGS = ['name', 'mode', 'weight', 'solo', 'mute'] as const;
 
 const FOOTER_BTN =
   'h-[22px] rounded border border-border px-2 text-fg hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-not-allowed disabled:text-fg-dim disabled:hover:bg-transparent';
-
-const MODE_LABEL: Record<string, string> = { override: 'Override', additive: 'Add', ik: 'IK' };
 
 /** Where along the lanes a time falls, 0..1. */
 export function laneFraction(seconds: number, span: number): number {
@@ -70,6 +77,19 @@ export function AnimLayersPane() {
   const seconds = useTimeStore((s) => s.seconds);
   const { span } = useTimelineSpan();
   const view = useMemo(() => animLayersView(state, selectedId), [state, selectedId]);
+  // #1927 — each row is the shared layer row, read through `layerView` at the playhead (read ==
+  // render, so a keyed weight shows the weight played now), off the pose lane's stack rows.
+  const playhead = usePlayheadFor(view.subject);
+  const ctx = useMemo<EvalCtx>(
+    () => ({
+      time: { frame: playhead.frame, seconds: playhead.seconds, normalized: playhead.normalized },
+    }),
+    [playhead.frame, playhead.seconds, playhead.normalized],
+  );
+  const stackRows = useMemo(
+    () => (view.subject ? poseStackRows(state, view.subject) : new Map()),
+    [state, view.subject],
+  );
   const [filter, setFilter] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -139,14 +159,15 @@ export function AnimLayersPane() {
     setPicked(null);
   }
 
-  function onToggle(field: LayerToggle) {
-    if (!current) return;
-    const args = layerToggleArgs(current, field);
+  // The footer flips the picked layer; a row's eye and S chip flip their own row. One road either
+  // way: the agent's layer-state verb (#1927).
+  function onToggle(field: LayerToggle, row: AnimLayerRow | null = current) {
+    if (!row) return;
+    const args = layerToggleArgs(row, field);
     if (!args) return setNotice('Pick a layer above the base to mute or solo it.');
-    const verb =
-      field === 'mute' ? (current.mute ? 'unmute' : 'mute') : current.solo ? 'unsolo' : 'solo';
+    const verb = field === 'mute' ? (row.mute ? 'unmute' : 'mute') : row.solo ? 'unsolo' : 'solo';
     const res = dispatchMutatorFromUI('mutator.pose.setPoseLayerState', args, `${verb} pose layer`);
-    if (!res.ok) return setNotice(`Could not ${verb} ${current.name}: ${res.reason}`);
+    if (!res.ok) return setNotice(`Could not ${verb} ${row.name}: ${res.reason}`);
     setNotice(null);
   }
 
@@ -187,9 +208,12 @@ export function AnimLayersPane() {
             <LayerBand
               key={row.id}
               row={row}
+              stackRow={stackRows.get(row.id) ?? null}
+              ctx={ctx}
               top={RULER_PX + i * ROW_PX}
               selected={current?.id === row.id}
               onPick={() => setPicked(row.id)}
+              onToggle={(field) => onToggle(field, row)}
             />
           ))}
           <BaseBand
@@ -360,64 +384,77 @@ function Band({
 
 function LayerBand({
   row,
+  stackRow,
+  ctx,
   top,
   selected,
   onPick,
+  onToggle,
 }: {
   row: AnimLayerRow;
+  stackRow: StackNodeRow | null;
+  ctx: EvalCtx;
   top: number;
   selected: boolean;
   onPick: () => void;
+  onToggle: (field: LayerToggle) => void;
 }) {
+  const state = useDagStore((s) => s.state);
+  const layer = row.kind === 'layer';
   return (
     <Band
       testId={`anim-layers-row-${row.id}`}
       top={top}
       selected={selected}
       head={
-        <button
-          type="button"
-          onClick={onPick}
-          aria-pressed={selected}
-          className={`flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded px-1.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-            selected ? 'bg-muted text-fg ring-1 ring-accent' : 'text-fg hover:bg-muted'
-          }`}
-        >
-          <span className="w-4 shrink-0 text-center text-fg-dim" aria-hidden="true">
-            {row.kind === 'rig' ? '⛓' : '⌖'}
-          </span>
-          <span className={`min-w-0 flex-1 truncate ${row.mute ? 'text-fg-dim line-through' : ''}`}>
+        stackRow ? (
+          // The shared row (#1927, design board 14d): what a layer is, as the stack panel draws it.
+          // The lanes add what only they hold: solo, and the key dot, since the weight is keyed here.
+          <div className="min-w-0 flex-1">
+            <LayerRow
+              prefix="anim-layers-layer"
+              rowKey={row.id}
+              nodeId={row.id}
+              view={rowView(state, stackRow, ctx, uiEvaluatorCache)}
+              active={selected}
+              onSelect={onPick}
+              onMute={layer ? () => onToggle('mute') : null}
+            >
+              {layer ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid={`anim-layers-solo-${row.id}`}
+                    aria-pressed={row.solo}
+                    className={`${ROW_BTN} ${row.solo ? 'border-warn text-warn' : ''}`}
+                    title={
+                      row.solo
+                        ? 'Unsolo: the other layers play again'
+                        : 'Solo: every layer not soloed is silent'
+                    }
+                    onClick={() => onToggle('solo')}
+                  >
+                    S
+                  </button>
+                  <ParamDiamond
+                    nodeId={row.id}
+                    paramPath="weight"
+                    value={row.weight ?? 1}
+                    testid={`anim-layers-key-${row.id}`}
+                  />
+                </>
+              ) : null}
+            </LayerRow>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onPick}
+            className="min-w-0 flex-1 truncate text-left text-fg"
+          >
             {row.name}
-          </span>
-          {row.kind === 'layer' ? (
-            <>
-              <span className="font-mono text-[10.5px] tabular-nums text-fg-dim">
-                {(row.weight ?? 1).toFixed(2)}
-              </span>
-              <span className="font-mono text-[10.5px] text-fg-dim">
-                {MODE_LABEL[row.mode ?? 'override'] ?? row.mode}
-              </span>
-              {row.solo ? (
-                <span
-                  data-testid={`anim-layers-solo-${row.id}`}
-                  className="text-[10.5px] text-warn"
-                >
-                  solo
-                </span>
-              ) : null}
-              {row.mute ? (
-                <span
-                  data-testid={`anim-layers-muted-${row.id}`}
-                  className="text-[10.5px] text-warn"
-                >
-                  muted
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <span className="text-[10.5px] text-fg-dim">Rig</span>
-          )}
-        </button>
+          </button>
+        )
       }
       lane={
         <span

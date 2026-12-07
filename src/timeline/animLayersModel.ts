@@ -165,6 +165,18 @@ function poseLane(state: DagState, subject: string) {
   return { top, rows: group?.rows ?? [] };
 }
 
+/**
+ * #1927 — the pose lane's stack rows by node id: what the shared layer row (`LayerRow`) reads each
+ * layer through (`layerView`), the same rows the stack panel draws for that lane.
+ */
+export function poseStackRows(state: DagState, subject: string): ReadonlyMap<string, StackNodeRow> {
+  const rows = new Map<string, StackNodeRow>();
+  for (const row of poseLane(state, subject)?.rows ?? []) {
+    if (row.kind === 'node') rows.set(row.nodeId, row);
+  }
+  return rows;
+}
+
 export type AnimLayerPlan =
   | { readonly ok: true; readonly ops: Op[]; readonly nodeId: string }
   | { readonly ok: false; readonly reason: string };
