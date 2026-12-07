@@ -353,3 +353,71 @@ test('the picked layer moves with ▲ ▼ and PageUp / PageDown, and never under
     path: test.info().outputPath('p1956-anim-layers-reorder.png'),
   });
 });
+
+// #1927 — under the selected layer: the bones it holds, with what it gives each part at the playhead
+// (design board 14d: "members & per-bone values live here — not in the row"). The base holds the
+// file's keyed bone; a layer given a static euler rotation reads it as authored, and `—` where it
+// leaves a part alone.
+test('the selected layer lists its bones, P / R / S at the playhead, — where it leaves a part alone', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { armature, base } = await importBar(page);
+  await select(page, armature);
+  await openTab(page);
+
+  // The base: the file's bone, its rotation keyed (a quaternion curve), moving with the playhead.
+  await page.getByTestId('anim-layers-base').getByRole('button').click();
+  const members = ((await params(page, base))?.members ?? []) as { bone: string }[];
+  expect(members.length).toBeGreaterThan(0);
+  const bone = members[0].bone;
+  const settings = page.getByTestId('anim-layers-settings');
+  await expect(settings.getByTestId(`anim-layers-bone-${bone}`)).toBeVisible();
+  const rotation = settings.getByTestId(`anim-layers-bone-${bone}-rotation`);
+  await expect(rotation).toHaveAttribute('data-keyed', 'true');
+  await expect(settings.getByTestId(`anim-layers-bone-${bone}-position`)).toContainText('—');
+  await expect(settings.getByTestId(`anim-layers-bone-${bone}-position`)).toHaveAttribute(
+    'data-set',
+    'false',
+  );
+  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(0));
+  await expect(rotation).toContainText('q 1.00 0.00 0.00 0.00');
+  const atRest = await rotation.textContent();
+  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(0.5));
+  await expect(rotation).not.toHaveText(atRest!);
+  await expect(rotation).toContainText('q 0.93');
+
+  // A layer added on top holds nothing yet, and says so.
+  await page.getByTestId('anim-layers-add').click();
+  const [layer] = await chain(page, armature);
+  await expect(settings.getByTestId('anim-layers-bones-empty')).toBeVisible();
+
+  // Given the bone with a static euler rotation (as a hand-pose writes a member), it reads Y 18°.
+  await page.evaluate(
+    ({ id, name }) => {
+      const dag = (window as unknown as W).__basher_dag.getState();
+      dag.dispatchAtomic(
+        [
+          {
+            type: 'setParam',
+            nodeId: id,
+            paramPath: 'members',
+            value: [{ bone: name, rotationMode: 'XYZ', rotation: [0, 18, 0] }],
+          },
+        ],
+        'user',
+        'pose a bone (spec)',
+      );
+    },
+    { id: layer, name: bone },
+  );
+  await expect(settings.getByTestId(`anim-layers-bone-${bone}-rotation`)).toContainText('Y 18°');
+  await expect(settings.getByTestId(`anim-layers-bone-${bone}-rotation`)).toHaveAttribute(
+    'data-keyed',
+    'false',
+  );
+  await expect(settings.getByTestId(`anim-layers-bone-${bone}-scale`)).toContainText('—');
+  await page.getByTestId('anim-layers').screenshot({
+    path: test.info().outputPath('p1956-anim-layers-bones.png'),
+  });
+});

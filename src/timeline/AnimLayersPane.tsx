@@ -7,8 +7,9 @@
 // the layer, as everywhere the shared row is drawn: the layer declares where its weight's keys live,
 // #1958.) The parts of the
 // shared layer row being built on its own track (an influence slider in the row, the key dot, the
-// keyed weight curve drawn in the lane, per-bone values) are NOT drawn here; a lane says plainly
-// whether its weight is keyed instead of drawing a curve it does not have.
+// keyed weight curve drawn in the lane) are NOT drawn here; a lane says plainly
+// whether its weight is keyed instead of drawing a curve it does not have. The selected layer's
+// bones and what it gives each one at the playhead are listed under its settings (#1927).
 //
 // The footer's edits are roads that exist: + Add Layer and Delete are the shared stack edit on the
 // Object's pose lane, Bake down is the agent's bake verb at the selected layer, and Mute / Solo are
@@ -30,7 +31,7 @@ import { dispatchMutatorFromUI } from '../app/animate/dispatchMutator';
 import { ParamRow } from '../app/NPanel';
 import { LayerRow, ROW_BTN } from '../app/LayerRow';
 import { ParamDiamond } from '../app/ParamDiamond';
-import { usePlayheadFor } from '../app/animate/usePlayheadFor';
+import { usePlayheadFor, usePlayheadWhen } from '../app/animate/usePlayheadFor';
 import { rowView } from '../app/stackPanelModel';
 import { uiEvaluatorCache } from '../app/uiEvaluatorCache';
 import type { EvalCtx } from '../core/dag/types';
@@ -43,13 +44,17 @@ import {
   bakeDownArgs,
   deleteLayerPlan,
   filterLayerRows,
+  layerBoneRows,
+  layerBonesMove,
   layerToggleArgs,
   moveLayerPlan,
   poseStackRows,
   type LayerMove,
   type AnimLayerRow,
+  type LayerBoneCell,
   type LayerToggle,
 } from './animLayersModel';
+import type { PoseLayerParams } from '../nodes/PoseLayer';
 
 /** The row column's width, as the board draws it. */
 export const ANIM_LAYERS_ROW_COLUMN_PX = 360;
@@ -593,7 +598,10 @@ function BaseBand({
   );
 }
 
-/** The selected layer's settings: the shared param rows, so an edit here is the layer's own. */
+/**
+ * The selected layer's settings: the shared param rows, so an edit here is the layer's own; then the
+ * bones it holds with what it gives each one at the playhead (#1927, design board 14d).
+ */
 function LayerSettings({ row }: { row: AnimLayerRow }) {
   const params = useDagStore(
     (s) => (s.state.nodes[row.id]?.params ?? null) as Record<string, unknown> | null,
@@ -612,14 +620,104 @@ function LayerSettings({ row }: { row: AnimLayerRow }) {
               <ParamRow key={key} nodeId={row.id} paramPath={key} value={params[key]} />
             ))}
           </div>
-          <p className="px-3 py-1 text-[11px] text-fg-dim">
-            The bones this layer holds and their values aren’t listed here yet.
-          </p>
+          <LayerBones layerId={row.id} params={params} />
         </>
       ) : (
         <p className="px-3 py-1 text-[11px] text-fg-dim">
           Open it in Nodes to see the layers inside.
         </p>
+      )}
+    </div>
+  );
+}
+
+/** One P / R / S cell: the value the layer gives that part now, or `—` where it leaves it alone. */
+function BoneCell({ label, cell, testId }: { label: string; cell: LayerBoneCell; testId: string }) {
+  return (
+    <span
+      data-testid={testId}
+      data-set={cell.set}
+      data-keyed={cell.keyed}
+      title={cell.title}
+      className={`flex h-[16px] min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap rounded px-1.5 font-mono text-[10px] ${
+        cell.set ? 'bg-muted text-fg' : 'bg-bg text-fg-dim'
+      }`}
+    >
+      <span className="font-semibold text-fg-dim">{label}</span>
+      <span className="truncate">{cell.text}</span>
+      {cell.keyed ? (
+        <span className="ml-auto text-accent" aria-label="keyed">
+          ◆
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * #1927 — the bones the selected layer holds, one line each: P / R / S as the layer gives them at the
+ * playhead (read by the layer's own readers, `layerBoneRows`), `—` where it leaves a part alone.
+ */
+function LayerBones({ layerId, params }: { layerId: string; params: Record<string, unknown> }) {
+  const layer = useMemo(
+    () => ({
+      mode: (params.mode as PoseLayerParams['mode'] | undefined) ?? 'override',
+      members: (params.members as PoseLayerParams['members'] | undefined) ?? [],
+      channels: (params.channels as PoseLayerParams['channels'] | undefined) ?? [],
+      ik: params.ik as PoseLayerParams['ik'],
+    }),
+    [params],
+  );
+  // Live only while a member plays a key curve: the armature Object's own playhead (the rows' `ctx`)
+  // holds still, since a pose moves its bones and not its own transform (#1731), and a layer of
+  // static values reads the same at every time, so it does not re-render on every frame.
+  const { seconds } = usePlayheadWhen(layerBonesMove(layer), layerId);
+  const view = useMemo(() => layerBoneRows(layer, seconds), [layer, seconds]);
+  if (view.kind === 'ik') {
+    return (
+      <p data-testid="anim-layers-bones-ik" className="px-3 py-1 text-[11px] text-fg-dim">
+        {view.note}
+      </p>
+    );
+  }
+  return (
+    <div data-testid="anim-layers-bones" className="px-3 py-1">
+      <div className="pb-1 text-[11px] text-fg-dim">
+        Bones this layer holds · its values at the playhead, before its mode and weight fold them
+      </div>
+      {view.rows.length === 0 ? (
+        <p data-testid="anim-layers-bones-empty" className="text-[11px] text-fg-dim">
+          This layer holds no bones yet, so it changes nothing.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {view.rows.map((b) => (
+            <div
+              key={b.bone}
+              data-testid={`anim-layers-bone-${b.bone}`}
+              className="grid grid-cols-[104px_repeat(3,minmax(0,1fr))] items-center gap-1.5"
+            >
+              <span
+                className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] text-fg"
+                title={`${b.bone} · rotation ${b.rotationMode === 'quaternion' ? 'quaternion (w x y z)' : `euler ${b.rotationMode}`}`}
+              >
+                <span aria-hidden="true">⦿</span>
+                <span className="truncate">{b.bone}</span>
+              </span>
+              <BoneCell
+                label="P"
+                cell={b.position}
+                testId={`anim-layers-bone-${b.bone}-position`}
+              />
+              <BoneCell
+                label="R"
+                cell={b.rotation}
+                testId={`anim-layers-bone-${b.bone}-rotation`}
+              />
+              <BoneCell label="S" cell={b.scale} testId={`anim-layers-bone-${b.bone}-scale`} />
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
