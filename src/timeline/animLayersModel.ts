@@ -16,7 +16,7 @@
 
 import type { DagState } from '../core/dag/state';
 import type { NodeRef } from '../core/dag/types';
-import { mainInputOfType } from '../core/dag/registry';
+import { getNodeType, mainInputOfType } from '../core/dag/registry';
 import type { PoseLayerParams } from '../nodes/PoseLayer';
 import { poseLayerChain, type PoseLayerChain } from '../app/animate/poseChain';
 import { freeBakedLayerId } from '../app/animate/bakePose';
@@ -147,6 +147,81 @@ export function animLayersView(state: DagState, selectedId: string | null): Anim
     source: chain.source ? nameOf(state, chain.source.node) : null,
     canAdd: addLayerPlan(state, subject).ok,
   };
+}
+
+/** Where along the lanes a time falls, 0..1: the one mapping the ruler, playhead and curves share. */
+export function laneFraction(seconds: number, span: number): number {
+  if (!(span > 0)) return 0;
+  return Math.min(1, Math.max(0, seconds / span));
+}
+
+/** One point of a layer's weight as the lane draws it: a time, where it falls, the weight there. */
+export interface WeightPoint {
+  readonly seconds: number;
+  /** `laneFraction(seconds, span)`. */
+  readonly t: number;
+  /** The weight the layer uses at `seconds`, in [0, 1]. */
+  readonly weight: number;
+}
+
+/** A layer's weight over the lane's span (design board 14d's WEIGHT 0 → 1 track). */
+export interface LayerWeightCurve {
+  /** Whether the weight has keys (its curve), or is one held value. */
+  readonly keyed: boolean;
+  /** The line, left to right across the span: samples of the curve, or the held value's ends. */
+  readonly points: readonly WeightPoint[];
+  /** The keys that fall inside the span, each at the weight the layer uses there. */
+  readonly keys: readonly WeightPoint[];
+}
+
+/** How many even steps a keyed weight is sampled at across the span (the keys are added to them). */
+export const WEIGHT_CURVE_STEPS = 120;
+
+/**
+ * #1927 — the weight a pose layer uses at `seconds`, read by the layer's OWN declared sampler
+ * (`PoseLayer.ownKeys.weight.valueAt`): the keyed curve unless muted, else the static weight,
+ * clamped to [0, 1] as the fold clamps it. Read == render: nothing here interpolates a key.
+ */
+export function layerWeightAt(params: unknown, seconds: number): number {
+  const own = getNodeType('PoseLayer')?.ownKeys?.weight;
+  if (!own) return 1;
+  return own.valueAt(params, seconds) as number;
+}
+
+/**
+ * #1927 — a pose layer's weight across the lane's span `[0, span]`, for the lane to draw: sampled
+ * at even steps and at every key inside the span (and just before each, so a held step stands
+ * upright), each sample read by `layerWeightAt`. A weight with no keys is one held value, drawn
+ * flat. Pure, so the curve a lane draws is the curve the tests read.
+ */
+export function layerWeightCurve(
+  params: unknown,
+  span: number,
+  steps: number = WEIGHT_CURVE_STEPS,
+): LayerWeightCurve {
+  const own = getNodeType('PoseLayer')?.ownKeys?.weight;
+  const keyTimes = (own?.keysOf(params) ?? []).map((k) => k.time);
+  const end = span > 0 ? span : 0;
+  const at = (seconds: number): WeightPoint => ({
+    seconds,
+    t: laneFraction(seconds, end),
+    weight: layerWeightAt(params, seconds),
+  });
+  if (keyTimes.length === 0) {
+    return { keyed: false, points: [at(0), at(end)], keys: [] };
+  }
+  const inside = keyTimes.filter((s) => s >= 0 && s <= end);
+  const before = end * 1e-6;
+  const times = new Set<number>();
+  const n = Math.max(1, Math.floor(steps));
+  for (let i = 0; i <= n; i++) times.add((end * i) / n);
+  for (const s of inside) {
+    times.add(s);
+    if (s - before > 0) times.add(s - before);
+  }
+  const points = [...times].sort((a, b) => a - b).map(at);
+  const keys = [...new Set(inside)].sort((a, b) => a - b).map(at);
+  return { keyed: true, points, keys };
 }
 
 /** The rows whose name holds `text` (case ignored); blank text keeps them all. */

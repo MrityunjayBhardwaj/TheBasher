@@ -3,7 +3,7 @@
 // The native skinned bar (Blender's own export) imports as an armature whose pose reads a base layer
 // holding the file's keys. Through the tab alone: two layers are added (the newer on top, applied
 // last), the playhead crosses the lanes and follows the time, a layer's weight is edited in the tab
-// and is the layer's own value, a keyed weight is said in its lane (no curve drawn), Delete takes one
+// and is the layer's own value, a keyed weight draws its curve in its lane (#1927), Delete takes one
 // out, Bake down folds the other into a new base. With nothing selected, or the cube selected, the
 // tab says why it lists nothing and offers no Add.
 
@@ -174,6 +174,15 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
     'data-keyed',
     'false',
   );
+  // #1927 — a weight with no keys is one held line in its lane, at its value.
+  await expect(page.getByTestId(`anim-layers-weight-value-${lower}`)).toHaveText('0.40 · held');
+  await expect(page.getByTestId(`anim-layers-weight-key-${lower}`)).toHaveCount(0);
+  expect(
+    await page
+      .getByTestId(`anim-layers-weight-curve-${lower}`)
+      .locator('polyline')
+      .getAttribute('points'),
+  ).toBe('0,60 100,60');
 
   // A layer added while another is picked becomes the picked one; Delete then takes it out again.
   await page.getByTestId('anim-layers-add').click();
@@ -187,9 +196,10 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(2);
   expect(await chain(page, armature)).toEqual([top, lower, base]);
 
-  // A layer whose weight is keyed says so in its lane, and draws no curve it does not have. The keys
-  // are written as the layer holds them (a `weight` channel inside it). Pressing I on the weight
-  // writes the same thing; that road is p1958's, so this spec writes the curve directly.
+  // #1927 — a layer whose weight is keyed draws its curve in its lane (design board 14d): the line,
+  // the keys as dots and the weight at the playhead. The keys are written as the layer holds them
+  // (a `weight` channel inside it). Pressing I on the weight writes the same thing; that road is
+  // p1958's, so this spec writes the curve directly.
   await page.evaluate((id) => {
     const dag = (window as unknown as W).__basher_dag.getState();
     dag.dispatchAtomic(
@@ -216,7 +226,40 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   }, lower);
   await expect(page.getByTestId(`anim-layers-lane-${lower}`)).toHaveAttribute('data-keyed', 'true');
   await expect(page.getByTestId(`anim-layers-lane-${lower}`)).toContainText('2 keys');
-  await expect(page.getByTestId('anim-layers').locator('svg polyline')).toHaveCount(0);
+  const curve = page.getByTestId(`anim-layers-weight-curve-${lower}`).locator('polyline');
+  await expect(curve).toHaveCount(1);
+  const points = ((await curve.getAttribute('points')) ?? '')
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.split(',').map(Number));
+  // Sampled across the span, left to right, 0 at the bottom (y 100) to 1 at the top (y 0): it
+  // starts held at 0 and rises to 1 by the second key.
+  expect(points.length).toBeGreaterThan(20);
+  expect(points[0]).toEqual([0, 100]);
+  expect(points[points.length - 1][0]).toBe(100);
+  expect(points[points.length - 1][1]).toBeCloseTo(0, 6);
+  const keyDots = page.getByTestId(`anim-layers-weight-key-${lower}`);
+  await expect(keyDots).toHaveCount(2);
+  expect(await keyDots.evaluateAll((els) => els.map((e) => e.getAttribute('data-weight')))).toEqual(
+    ['0.0000', '1.0000'],
+  );
+  // The weight at the playhead is the layer's own, read where the lane's playhead stands.
+  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(0.5));
+  await expect(page.getByTestId(`anim-layers-weight-value-${lower}`)).toContainText(
+    '0.50 at playhead',
+  );
+  // The key at 1 s sits under the playhead when the playhead is at 1 s: one mapping for both.
+  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(1));
+  await expect(page.getByTestId(`anim-layers-weight-value-${lower}`)).toContainText(
+    '1.00 at playhead',
+  );
+  const dot = await keyDots.nth(1).boundingBox();
+  const playhead = await page.getByTestId('anim-layers-playhead').boundingBox();
+  expect(Math.abs(dot!.x + dot!.width / 2 - (playhead!.x + playhead!.width / 2))).toBeLessThan(2);
+  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(0.5));
+  await page.getByTestId('anim-layers').screenshot({
+    path: test.info().outputPath('p1956-anim-layers-weight-curve.png'),
+  });
 
   // Delete takes the top layer out and joins the wire back up.
   await page.getByTestId(`anim-layers-layer-name-${top}`).click();
