@@ -204,8 +204,8 @@ describe('G3 — the row is derived from the contract, with no kind-branch', () 
     // #1927 P1 — the forbidden set is DERIVED, not a hardcoded sample. The old literal list
     // (`TrackTo`, `FollowPath`, …) did not include `PoseLayer`, so a `nodeType === 'PoseLayer'`
     // branch would have passed this gate GREEN — a gate blind to the new kind is not a gate. Here
-    // it is every registered node type a stack ROW can BE: a chain declarer (an operator) OR a
-    // `mainInput` node (a layer, like `PoseLayer`). So the day someone branches on ANY layer kind,
+    // it is every registered node type a stack ROW can BE: a chain declarer (an operator, and a
+    // `PoseLayer` since #1927) OR a `mainInput` node (a carrier). So the day someone branches on ANY layer kind,
     // present or future, this reds.
     const layerKinds = listNodeTypes().filter((t) => {
       const def = getNodeType(t);

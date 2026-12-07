@@ -116,12 +116,10 @@ const SECTION_LANE: Readonly<Partial<Record<OperatorSection, SocketTypeName>>> =
  * around the step (#1811, `stackTree.ts`), which is exactly what `wrap` names; it offers no modes
  * because influence is a scalar, not a choice of blend mode.
  *
- * #1927 P0 — the `PosedSkeleton` pose lane. NOT a chain-declarer lane: a `PoseLayer` declares
- * `mainInput: 'pose'` (`PosedSkeleton` in, `PosedSkeleton` out), NOT a `ChainDeclaration` — the
- * registry refuses a node that states both (`assertMainInput`). So this is the first lane a layer
- * stands on by its MAIN INPUT rather than its chain spine, and `rowLaneOf` resolves it the parallel
- * way. It is the OPPOSITE of the constraint lane on both axes, and that is not a coincidence: it
- * `wraps: false` because a pose layer's weight is NOT built into small graph nodes around a step —
+ * #1927 — the `PosedSkeleton` pose lane. A `PoseLayer` declares a chain on its `pose` spine
+ * (`PosedSkeleton` in, `PosedSkeleton` out); at P0 it stood here by its main input instead, before
+ * it declared one. It is the OPPOSITE of the constraint lane on both axes, and that is not a
+ * coincidence: it `wraps: false` because a pose layer's weight is NOT built into small graph nodes around a step —
  * it is the layer's OWN `weight` param overlaid by its in-node keyed `weight` channel, folded
  * inside `PoseLayer.evaluate` (`poseLayerWeightOf`/`weightOf`), so `row.blend` is null and there is
  * nothing to wrap. For the same reason it DOES offer `modes` (`override`/`additive`/`ik`, mirroring
@@ -453,6 +451,24 @@ function assertDefinition(def: NodeDefinition): void {
   assertChainDeclaration(def);
   assertMainInput(def);
   assertBodyInputDeclarations(def);
+  assertOwnKeys(def);
+}
+
+/**
+ * #1958 — a curve a node keeps for a param must be for a param it has: otherwise the diamond and I
+ * would key a curve under a name nothing reads, and the read would show a value nothing renders.
+ */
+function assertOwnKeys(def: NodeDefinition): void {
+  const own = Object.keys(def.ownKeys ?? {});
+  if (own.length === 0) return;
+  const shape = paramFieldsOf(def) as Record<string, unknown> | null;
+  const missing = own.filter((param) => shape?.[param] === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `registerNodeType(${def.type}): ownKeys names ${missing.join(', ')}, which this node's ` +
+        `paramSchema does not declare. A key there would be a curve nothing reads.`,
+    );
+  }
 }
 
 /** #1814 — a main input is ONE socket that is always there, or a stack has nothing to continue. */

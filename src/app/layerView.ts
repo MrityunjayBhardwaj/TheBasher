@@ -96,6 +96,7 @@ const SECTION_ICON: Readonly<Record<OperatorSection, string>> = {
   effect: '✦',
   constraint: '⌖',
   layer: '▤',
+  pose: '≋',
   none: '•',
 };
 export const PLAIN_ICON = '•';

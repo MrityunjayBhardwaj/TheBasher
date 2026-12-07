@@ -372,8 +372,11 @@ describe('ns-2 step 5 — the bypass is honoured at ONE site', () => {
     // #1894 S0b — TrackTo + FollowPath also became chain declarers: no new TYPES (two existing
     // `worldStep` steps gained a `chain` declaration), operators +2. Combined from the base of 13:
     // operators 13 + 1 (Layer) + 2 (constraints) = 16; types land at 104.
+    // #1927 — PoseLayer declares a chain (an existing type, so types stay 104): operators 16 -> 17.
+    // It declares `bypass: none` (its mute is honoured in its own evaluate), so the bypass params
+    // below do not move.
     expect(listNodeTypes()).toHaveLength(104);
-    expect(operators()).toHaveLength(16);
+    expect(operators()).toHaveLength(17);
     expect(declaredBypassParams()).toEqual(['muted']);
     expect(FILES.length).toBeGreaterThan(500);
     // Every row below names a registered type — a typo would otherwise read as a clean set.

@@ -281,3 +281,59 @@ describe('G1 (own) — registration holds an own mix to the schema and the lane'
     ).toThrow(/refuses the lane's mode\(s\) multiply, screen/);
   });
 });
+
+// #1927 — a pose layer is an `own`-mix layer: its weight and blend mode are its params. Its weight's
+// keys live INSIDE the layer (`channels`, component `weight`, #1958), so the bar must read them where
+// they are: the value the layer's own fold uses, clamped as the fold clamps it.
+describe('the pose layer’s mix (#1927, #1958)', () => {
+  const poseLayer = (params: Record<string, unknown>) => {
+    const s = apply(buildDefaultDagState(), [
+      {
+        type: 'addNode',
+        nodeId: 'L',
+        nodeType: 'PoseLayer',
+        params: { name: 'L', members: [{ bone: 'b', rotationMode: 'XYZ' }], ...params },
+      },
+    ]);
+    return { s, out: { node: 'L', socket: 'out' } as NodeRef };
+  };
+  const at = (seconds: number) => ({ time: { frame: seconds * 60, seconds, normalized: 0 } });
+  const ramp = {
+    component: 'weight',
+    bone: '',
+    keyframes: [
+      { time: 0, value: 0, easing: 'linear' },
+      { time: 1, value: 1, easing: 'linear' },
+    ],
+  };
+
+  it('reads the static weight and mode, and offers the pose lane’s three modes', () => {
+    const { s, out } = poseLayer({ weight: 0.25, mode: 'additive' });
+    expect(mixOf(s, rowIn(s, out, 'L'))).toEqual({
+      kind: 'own',
+      amount: 0.25,
+      at: { nodeId: 'L', param: 'weight' },
+      mode: 'additive',
+      modes: ['override', 'additive', 'ik'],
+    } satisfies MixView);
+  });
+
+  it('a weight keyed inside the layer reads the keyed value at the playhead, not the stored param', () => {
+    const { s, out } = poseLayer({ weight: 1, channels: [ramp] });
+    const row = rowIn(s, out, 'L');
+    expect(mixOf(s, row, at(0.5))).toMatchObject({ amount: 0.5 });
+    expect(mixOf(s, row, at(0.25))).toMatchObject({ amount: 0.25 });
+    // A muted curve plays nothing, so the layer uses its static weight, and so does the bar.
+    const muted = poseLayer({ weight: 0.75, channels: [{ ...ramp, mute: true }] });
+    expect(mixOf(muted.s, rowIn(muted.s, muted.out, 'L'), at(0.5))).toMatchObject({
+      amount: 0.75,
+    });
+  });
+
+  it('the bar’s edit writes the layer’s own weight and mode, and refuses a mode the lane lacks', () => {
+    const { s, out } = poseLayer({});
+    const after = planned(s, out, { kind: 'mix', row: 'L', amount: 0.3, mode: 'ik' });
+    expect(after.nodes.L.params).toMatchObject({ weight: 0.3, mode: 'ik' });
+    expect(refusal(s, out, { kind: 'mix', row: 'L', mode: 'screen' })).toMatch(/screen/);
+  });
+});

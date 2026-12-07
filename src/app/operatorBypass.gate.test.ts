@@ -350,21 +350,29 @@ describe('ns-2 step 3 — the bypass, censused with its category attached', () =
       'MaterialOverride',
       'MaterialOverrideOp',
       'MirrorModifier',
+      'PoseLayer', // #1927 — a pose layer, now a chain declarer on the pose lane
       'SetMaterialOp',
       'TrackTo', // #1894 S0b — the first constraint step, now a chain declarer
       'Transform',
       'UVProjectModifier',
     ]);
 
-    // Four operators carry no `muted` passthrough bypass: the two scene-lane wrappers and,
-    // #1894 S0b, the two constraint steps. All four declare `bypass: none` — a DECIDED answer,
+    // Five operators carry no `muted` passthrough bypass: the two scene-lane wrappers, the two
+    // constraint steps (#1894 S0b) and the pose layer (#1927). All five declare `bypass: none` — a DECIDED answer,
     // not the omission a missing field used to produce. The constraints are muteable, but their
     // mute is a `mute` param honoured on the WORLD path (`worldStepFold`), not the `chainBypass`
     // machinery this census is about — so they belong here, apart from the `muted` declarers.
     const chainMinusMuted = chainInputDeclarers().filter(
       (t) => !registeredDeclaring('muted').includes(t),
     );
-    expect(chainMinusMuted).toEqual(['FollowPath', 'MaterialOverride', 'TrackTo', 'Transform']);
+    // #1927 — PoseLayer mutes by `mute`, the animation layer's own word, honoured in its evaluate.
+    expect(chainMinusMuted).toEqual([
+      'FollowPath',
+      'MaterialOverride',
+      'PoseLayer',
+      'TrackTo',
+      'Transform',
+    ]);
   });
 
   it('THREE membership lists remain, each with a reason it cannot be derived', () => {
