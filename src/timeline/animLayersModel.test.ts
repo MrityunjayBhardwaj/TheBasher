@@ -21,12 +21,21 @@ import {
   deleteLayerPlan,
   filterLayerRows,
   laneFraction,
+  layerBoneRows,
+  layerBonesMove,
   layerToggleArgs,
   layerWeightAt,
   layerWeightCurve,
   moveLayerPlan,
   type AnimLayerRow,
+  type LayerBonesView,
 } from './animLayersModel';
+import {
+  memberEulerDegreesAt,
+  memberRotationSampler,
+  playedChannels,
+  PoseLayerParams,
+} from '../nodes/PoseLayer';
 import { getMutator, registerAllMutators } from '../agent/mutators';
 
 beforeEach(() => {
@@ -452,5 +461,180 @@ describe('layerWeightCurve — a layer’s weight across the lane', () => {
       [1, 1],
     ]);
     expect(layerWeightAt(s2.nodes[id].params, 0.5)).toBeCloseTo(0.5, 12);
+  });
+});
+
+// #1927 — the selected layer's bones, with what it gives each part at the playhead (design board
+// 14d). Each value is the one the layer plays: read by its own readers, a muted curve not played.
+describe('layerBoneRows — the bones a layer holds and their values at the playhead', () => {
+  const layer = (raw: Record<string, unknown>) => PoseLayerParams.parse(raw);
+  const rowsOf = (view: LayerBonesView) => {
+    if (view.kind !== 'members') throw new Error(`expected members, got ${view.kind}`);
+    return view.rows;
+  };
+
+  it('a static value shows as authored; a part the layer leaves alone shows —', () => {
+    const params = layer({
+      members: [{ bone: 'Head', rotationMode: 'XYZ', rotation: [0, 18, 0] }],
+    });
+    const [head] = rowsOf(layerBoneRows(params, 3));
+    expect(head.bone).toBe('Head');
+    expect(head.rotation).toMatchObject({ text: 'Y 18°', set: true, keyed: false });
+    expect(head.position).toMatchObject({ text: '—', set: false, keyed: false });
+    expect(head.scale).toMatchObject({ text: '—', set: false, keyed: false });
+  });
+
+  it('a keyed value is the curve’s at the playhead, eased as the layer plays it (not a straight line)', () => {
+    const params = layer({
+      members: [{ bone: 'Neck', rotationMode: 'XYZ', rotation: [0, 99, 0], position: [0, 1, 0] }],
+      channels: [
+        {
+          bone: 'Neck',
+          component: 'rotation',
+          keyframes: [
+            { time: 0, value: [0, 0, 0], easing: 'cubic' },
+            { time: 1, value: [0, 100, 0], easing: 'cubic' },
+          ],
+        },
+        {
+          bone: 'Neck',
+          component: 'scale',
+          keyframes: [
+            { time: 0, value: [1, 1, 1], easing: 'linear' },
+            { time: 2, value: [2, 2, 2], easing: 'linear' },
+          ],
+        },
+      ],
+    });
+    const [neck] = rowsOf(layerBoneRows(params, 0.25));
+    // Smoothstep a quarter of the way: 15.625°, where a straight line would read 25° and the static
+    // value (shadowed by the curve) 99°.
+    expect(memberEulerDegreesAt(params.members[0], params.channels, 0.25)![1]).toBeCloseTo(
+      15.625,
+      6,
+    );
+    expect(neck.rotation).toMatchObject({ text: 'Y 15.6°', set: true, keyed: true });
+    expect(neck.scale).toMatchObject({ text: '×1.13', set: true, keyed: true });
+    expect(neck.position).toMatchObject({ text: 'Y 1.00', set: true, keyed: false });
+    // It follows the playhead.
+    expect(rowsOf(layerBoneRows(params, 1))[0].rotation.text).toBe('Y 100°');
+  });
+
+  it('a muted curve plays nothing: the member’s static value shows, else —', () => {
+    const params = layer({
+      members: [
+        { bone: 'Spine', rotationMode: 'ZXY', rotation: [5, 0, -12.5] },
+        { bone: 'Hips', rotationMode: 'XYZ' },
+      ],
+      channels: [
+        {
+          bone: 'Spine',
+          component: 'rotation',
+          mute: true,
+          keyframes: [{ time: 0, value: [0, 40, 0] }],
+        },
+        {
+          bone: 'Hips',
+          component: 'position',
+          mute: true,
+          keyframes: [{ time: 0, value: [1, 2, 3] }],
+        },
+      ],
+    });
+    const [spine, hips] = rowsOf(layerBoneRows(params, 0));
+    expect(spine.rotation).toMatchObject({ text: 'X 5 Z -12.5°', set: true, keyed: false });
+    expect(spine.rotation.title).toContain('Euler ZXY');
+    expect(hips.position).toMatchObject({ text: '—', set: false, keyed: false });
+    expect(hips.rotation.text).toBe('—');
+  });
+
+  it('a quaternion member shows its quaternion (w x y z), keyed or static, as the layer plays it', () => {
+    const s = Math.sin((9 * Math.PI) / 180);
+    const c = Math.cos((9 * Math.PI) / 180);
+    const params = layer({
+      members: [
+        { bone: 'Jaw', rotationMode: 'quaternion', quaternion: [0, s, 0, c] },
+        { bone: 'Tail', rotationMode: 'quaternion' },
+      ],
+      channels: [
+        {
+          // Muted: the jaw plays its static quaternion, not this curve.
+          bone: 'Jaw',
+          component: 'quaternion',
+          mute: true,
+          keyframes: [{ time: 0, value: [1, 0, 0, 0], easing: 'linear' }],
+        },
+        {
+          bone: 'Tail',
+          component: 'quaternion',
+          keyframes: [
+            { time: 0, value: [0, 0, 0, 1], easing: 'linear' },
+            { time: 1, value: [0, 0, 0.6756, 0.7373], easing: 'linear' },
+          ],
+        },
+      ],
+    });
+    const [jaw, tail] = rowsOf(layerBoneRows(params, 0.5));
+    expect(jaw.rotationMode).toBe('quaternion');
+    expect(jaw.rotation).toMatchObject({ text: 'q 0.99 0.00 0.16 0.00', set: true, keyed: false });
+    const q = memberRotationSampler(params.members[1], playedChannels(params.channels))!(0.5);
+    expect(tail.rotation.keyed).toBe(true);
+    expect(tail.rotation.text).toBe(`q ${q[3].toFixed(2)} 0.00 0.00 ${q[2].toFixed(2)}`);
+    expect(tail.rotation.text).not.toBe('q 1.00 0.00 0.00 0.00');
+  });
+
+  it('an ik layer holds no bones: it says what it does instead', () => {
+    const view = layerBoneRows(
+      layer({
+        mode: 'ik',
+        members: [{ bone: 'Ignored', rotationMode: 'XYZ', rotation: [1, 2, 3] }],
+        ik: { root: 'UpperArm', mid: 'Forearm', tip: 'Hand', goal: 'HandCtrl', pole: 'ElbowCtrl' },
+      }),
+      0,
+    );
+    expect(view.kind).toBe('ik');
+    if (view.kind !== 'ik') return;
+    expect(view.note).toContain('holds no bones');
+    expect(view.note).toContain('UpperArm → Forearm → Hand toward HandCtrl');
+    expect(view.note).toContain('ElbowCtrl');
+    const bare = layerBoneRows(layer({ mode: 'ik' }), 0);
+    expect(bare.kind === 'ik' && bare.note).toContain('no chain is set');
+  });
+
+  it('moves with time only while a member plays a key curve (a muted curve, the weight, a non-member: no)', () => {
+    const keys = [{ time: 0, value: [0, 0, 0] }];
+    const member = { bone: 'Head', rotationMode: 'XYZ', rotation: [0, 18, 0] };
+    expect(layerBonesMove(layer({ members: [member] }))).toBe(false);
+    expect(
+      layerBonesMove(
+        layer({
+          members: [member],
+          channels: [{ bone: 'Head', component: 'rotation', keyframes: keys }],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      layerBonesMove(
+        layer({
+          members: [member],
+          channels: [
+            { bone: 'Head', component: 'rotation', mute: true, keyframes: keys },
+            { bone: 'Tail', component: 'position', keyframes: keys },
+            { component: 'weight', keyframes: [{ time: 0, value: 1 }] },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('the imported base layer lists the file’s bone, keyed, its value moving with the playhead', async () => {
+    const { state, base } = await bar();
+    const params = state.nodes[base].params as PoseLayerParams;
+    const at0 = rowsOf(layerBoneRows(params, 0));
+    expect(at0.map((r) => r.bone)).toEqual(params.members.map((m) => m.bone));
+    expect(at0.length).toBeGreaterThan(0);
+    expect(at0[0].rotation.keyed).toBe(true);
+    expect(layerBonesMove(params)).toBe(true);
+    expect(rowsOf(layerBoneRows(params, 0.5))[0].rotation.text).not.toBe(at0[0].rotation.text);
   });
 });

@@ -17,7 +17,16 @@
 import type { DagState } from '../core/dag/state';
 import type { NodeRef } from '../core/dag/types';
 import { getNodeType, mainInputOfType } from '../core/dag/registry';
-import type { PoseLayerParams } from '../nodes/PoseLayer';
+import {
+  memberEulerDegreesAt,
+  memberRotationSampler,
+  memberVec3At,
+  playedChannels,
+  poseLayerChannelOf,
+  type PoseLayerChannel,
+  type PoseLayerMember,
+  type PoseLayerParams,
+} from '../nodes/PoseLayer';
 import { poseLayerChain, type PoseLayerChain } from '../app/animate/poseChain';
 import { freeBakedLayerId } from '../app/animate/bakePose';
 import { planStackEdit } from '../app/stackEdit';
@@ -378,4 +387,152 @@ export function layerToggleArgs(
   return field === 'mute'
     ? { layerId: row.id, mute: !row.mute }
     : { layerId: row.id, solo: !row.solo };
+}
+
+/** One of a bone's three parts, as the selected layer gives it at the playhead (#1927). */
+export interface LayerBoneCell {
+  /** What the cell reads: the value, compact, or `—` where the layer leaves the part alone. */
+  readonly text: string;
+  /** Whether the layer gives this part a value at all (false: `—`, the part passes through). */
+  readonly set: boolean;
+  /** Whether that value is read off a played key curve (a muted curve is not played). */
+  readonly keyed: boolean;
+  /** The full value, for a tooltip. */
+  readonly title: string;
+}
+
+/** One member of the selected layer: its bone and what the layer gives each part of it now. */
+export interface LayerBoneRow {
+  readonly bone: string;
+  /** The member's rotation mode: an euler order, or quaternion. */
+  readonly rotationMode: PoseLayerMember['rotationMode'];
+  readonly position: LayerBoneCell;
+  readonly rotation: LayerBoneCell;
+  readonly scale: LayerBoneCell;
+}
+
+/**
+ * The selected layer's bones: its members, one row each, or (for an `ik` layer, which holds no
+ * members) a plain line saying what it does instead.
+ */
+export type LayerBonesView =
+  | { readonly kind: 'members'; readonly rows: readonly LayerBoneRow[] }
+  | { readonly kind: 'ik'; readonly note: string };
+
+const AXES = ['X', 'Y', 'Z'] as const;
+/** A number as shown: fixed places, trailing zeros kept only when asked, never `-0`. */
+const num = (v: number, places: number): string => {
+  const text = v.toFixed(places);
+  return Number(text) === 0 ? (0).toFixed(places) : text;
+};
+const deg = (v: number): string => {
+  const text = num(v, 1);
+  return text.endsWith('.0') ? text.slice(0, -2) : text;
+};
+
+const UNSET: LayerBoneCell = {
+  text: '—',
+  set: false,
+  keyed: false,
+  title: 'Not held by this layer: what arrives from below passes through.',
+};
+
+function cell(text: string, keyed: boolean, title: string): LayerBoneCell {
+  return { text, set: true, keyed, title: `${title} (${keyed ? 'keyed' : 'static'})` };
+}
+
+/** The axes whose shown value is not `zero`, lettered; every axis at `zero` reads as `zero`. */
+function axesText(v: readonly number[], shown: (n: number) => string, zero: string): string {
+  const parts = AXES.flatMap((a, i) => (shown(v[i]) === zero ? [] : [`${a} ${shown(v[i])}`]));
+  return parts.length === 0 ? zero : parts.join(' ');
+}
+
+/**
+ * #1927 — whether what `layerBoneRows` shows can change with time: a member's played (unmuted) key
+ * curve. The weight's curve does not count: it is not a bone's value. An ik layer lists no values.
+ */
+export function layerBonesMove(
+  params: Pick<PoseLayerParams, 'mode' | 'members' | 'channels'>,
+): boolean {
+  if (params.mode === 'ik') return false;
+  const bones = new Set(params.members.map((m) => m.bone));
+  return playedChannels(params.channels).some((c) => c.component !== 'weight' && bones.has(c.bone));
+}
+
+/**
+ * #1927 — the bones the selected layer holds and what it gives each one at `seconds` (design board
+ * 14d: "members & per-bone values live here — not in the row"). READ == RENDER: every value is read
+ * by the readers the layer's own evaluate reads its members through (`memberVec3At`,
+ * `memberEulerDegreesAt`, `memberRotationSampler` over the curves it plays), so a muted curve shows
+ * the member's static value, or `—`, exactly as it plays. The values are the layer's own, before its
+ * mode and weight fold them onto what arrives. A curve for a bone that is no member plays nothing,
+ * so it is not listed.
+ */
+export function layerBoneRows(
+  params: Pick<PoseLayerParams, 'mode' | 'members' | 'channels' | 'ik'>,
+  seconds: number,
+): LayerBonesView {
+  if (params.mode === 'ik') {
+    const ik = params.ik;
+    return {
+      kind: 'ik',
+      note: ik
+        ? `An IK layer holds no bones: it solves ${ik.root} → ${ik.mid} → ${ik.tip} toward ${ik.goal}` +
+          `${ik.pole ? `, bending toward ${ik.pole}` : ''}, and its weight blends the solve over what arrives.`
+        : 'An IK layer holds no bones, and no chain is set yet: it passes the pose through.',
+    };
+  }
+  const played = playedChannels(params.channels);
+  const keyed = (bone: string, component: PoseLayerChannel['component']) =>
+    poseLayerChannelOf(played, bone, component) !== undefined;
+  const rows = params.members.map((member): LayerBoneRow => {
+    const position = memberVec3At(member, params.channels, 'position', seconds);
+    const scale = memberVec3At(member, params.channels, 'scale', seconds);
+    let rotation: LayerBoneCell = UNSET;
+    if (member.rotationMode === 'quaternion') {
+      const q = memberRotationSampler(member, played)?.(seconds) ?? null;
+      if (q) {
+        const [x, y, z, w] = q;
+        const parts = [w, x, y, z].map((n) => num(n, 2));
+        rotation = cell(
+          `q ${parts.join(' ')}`,
+          keyed(member.bone, 'quaternion'),
+          `Quaternion w ${num(w, 4)} x ${num(x, 4)} y ${num(y, 4)} z ${num(z, 4)}`,
+        );
+      }
+    } else {
+      const e = memberEulerDegreesAt(member, params.channels, seconds);
+      if (e) {
+        rotation = cell(
+          `${axesText(e, deg, '0')}°`,
+          keyed(member.bone, 'rotation'),
+          `Euler ${member.rotationMode}: ${AXES.map((a, i) => `${a} ${num(e[i], 2)}°`).join(' ')}`,
+        );
+      }
+    }
+    const uniform =
+      scale && num(scale[0], 2) === num(scale[1], 2) && num(scale[1], 2) === num(scale[2], 2);
+    return {
+      bone: member.bone,
+      rotationMode: member.rotationMode,
+      position: position
+        ? cell(
+            axesText(position, (n) => num(n, 2), '0.00'),
+            keyed(member.bone, 'position'),
+            `Position ${AXES.map((a, i) => `${a} ${num(position[i], 4)}`).join(' ')}`,
+          )
+        : UNSET,
+      rotation,
+      scale: scale
+        ? cell(
+            uniform
+              ? `×${num(scale[0], 2)}`
+              : AXES.map((a, i) => `${a} ${num(scale[i], 2)}`).join(' '),
+            keyed(member.bone, 'scale'),
+            `Scale ${AXES.map((a, i) => `${a} ${num(scale[i], 4)}`).join(' ')}`,
+          )
+        : UNSET,
+    };
+  });
+  return { kind: 'members', rows };
 }
