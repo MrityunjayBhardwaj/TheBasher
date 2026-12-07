@@ -26,6 +26,7 @@ import { useRef } from 'react';
 import { useDagStore } from '../../core/dag/store';
 import { useTimeStore } from '../stores/timeStore';
 import { timeDependentSetOf } from '../timeDependentSet';
+import { getNodeType } from '../../core/dag/registry';
 
 export interface Playhead {
   readonly frame: number;
@@ -42,7 +43,18 @@ export function valueMovesWithTime(
 ): boolean {
   if (nodeId == null) return false;
   const set = timeDependentSetOf(state);
-  return set.channelDriven.has(nodeId) || set.constrained.has(nodeId);
+  return set.channelDriven.has(nodeId) || set.constrained.has(nodeId) || keysItself(state, nodeId);
+}
+
+/**
+ * #1958 — a node that keeps a param's keys in its own params (`ownKeys`: a pose layer's weight
+ * curve) moves with time too, though no channel node aims at it. Not in the time-dependent set:
+ * that set is also what the viewport mounts a channel overlay for, and this node needs none.
+ */
+function keysItself(state: Parameters<typeof timeDependentSetOf>[0], nodeId: string): boolean {
+  const node = state.nodes[nodeId];
+  const own = node ? getNodeType(node.type)?.ownKeys : undefined;
+  return own !== undefined && Object.values(own).some((k) => k.keysOf(node!.params) !== null);
 }
 
 const read = (): Playhead => {
