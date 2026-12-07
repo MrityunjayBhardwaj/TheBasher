@@ -6,9 +6,11 @@
 // is editing the layer itself: one source, two views. (Keying the weight from its row keys it inside
 // the layer, as everywhere the shared row is drawn: the layer declares where its weight's keys live,
 // #1958.) The parts of the
-// shared layer row being built on its own track (an influence slider in the row, the key dot, the
-// keyed weight curve drawn in the lane, per-bone values) are NOT drawn here; a lane says plainly
-// whether its weight is keyed instead of drawing a curve it does not have.
+// shared layer row being built on its own track (an influence slider in the row, per-bone values)
+// are NOT drawn here. Each layer's lane draws its weight over time, 0 at the bottom to 1 at the top
+// (board 14d's WEIGHT 0 → 1 track): a keyed weight as its curve with the keys as dots and the value
+// at the playhead, a weight with no keys as one held line. Read only; every point is read by the
+// layer's own sampler (`layerWeightCurve`), so the lane draws the weight the fold uses.
 //
 // The footer's edits are roads that exist: + Add Layer and Delete are the shared stack edit on the
 // Object's pose lane, Bake down is the agent's bake verb at the selected layer, and Mute / Solo are
@@ -43,7 +45,10 @@ import {
   bakeDownArgs,
   deleteLayerPlan,
   filterLayerRows,
+  laneFraction,
   layerToggleArgs,
+  layerWeightAt,
+  layerWeightCurve,
   moveLayerPlan,
   poseStackRows,
   type LayerMove,
@@ -62,12 +67,6 @@ const LAYER_SETTINGS = ['name', 'mode', 'weight', 'solo', 'mute'] as const;
 
 const FOOTER_BTN =
   'h-[22px] rounded border border-border px-2 text-fg hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-not-allowed disabled:text-fg-dim disabled:hover:bg-transparent';
-
-/** Where along the lanes a time falls, 0..1. */
-export function laneFraction(seconds: number, span: number): number {
-  if (!(span > 0)) return 0;
-  return Math.min(1, Math.max(0, seconds / span));
-}
 
 /** A CSS left for a fraction of the lane width (the lanes start after the row column). */
 const laneLeft = (t: number) =>
@@ -246,6 +245,8 @@ export function AnimLayersPane() {
               row={row}
               stackRow={stackRows.get(row.id) ?? null}
               ctx={ctx}
+              span={span}
+              seconds={seconds}
               top={RULER_PX + i * ROW_PX}
               selected={current?.id === row.id}
               onPick={() => setPicked(row.id)}
@@ -376,6 +377,10 @@ function Ruler({ span }: { span: number }) {
           {(span * f).toFixed(1)}
         </span>
       ))}
+      {/* #1927 — what the lanes draw, as board 14d labels it: each layer's weight, 0 to 1. */}
+      <span className="absolute right-[76px] top-px text-[9.5px] font-semibold tracking-wide text-fg-mute">
+        WEIGHT 0 → 1
+      </span>
     </div>
   );
 }
@@ -423,6 +428,8 @@ function LayerBand({
   row,
   stackRow,
   ctx,
+  span,
+  seconds,
   top,
   selected,
   onPick,
@@ -432,6 +439,8 @@ function LayerBand({
   row: AnimLayerRow;
   stackRow: StackNodeRow | null;
   ctx: EvalCtx;
+  span: number;
+  seconds: number;
   top: number;
   selected: boolean;
   onPick: () => void;
@@ -521,19 +530,98 @@ function LayerBand({
         )
       }
       lane={
-        <span
-          data-testid={`anim-layers-lane-${row.id}`}
-          data-keyed={row.weightKeys > 0}
-          className="truncate text-[11px] text-fg-dim"
-        >
-          {row.kind === 'rig'
-            ? 'A Rig: the layers it holds are inside it.'
-            : row.weightKeys > 0
-              ? `Weight keyed (${row.weightKeys} key${row.weightKeys === 1 ? '' : 's'}): its curve isn’t drawn in this lane yet; Curves shows it.`
-              : `Weight ${(row.weight ?? 1).toFixed(2)}, not keyed over time yet.`}
-        </span>
+        layer ? (
+          <WeightLane row={row} span={span} seconds={seconds} />
+        ) : (
+          <span
+            data-testid={`anim-layers-lane-${row.id}`}
+            data-keyed={false}
+            className="truncate text-[11px] text-fg-dim"
+          >
+            A Rig: the layers it holds are inside it.
+          </span>
+        )
       }
     />
+  );
+}
+
+/** The lane's inset above and below the weight track, so a 0 or a 1 is not drawn on the band edge. */
+const TRACK_INSET_PX = 6;
+
+/**
+ * #1927 — a layer's weight over the lane's span, 0 at the bottom and 1 at the top (board 14d): a
+ * keyed weight as its curve, its keys as dots and the value at the playhead; a weight with no keys
+ * as one held line. Read only. The x of every point is `laneFraction`, the mapping the ruler and
+ * the playhead use, so a key under the playhead is drawn under it.
+ */
+function WeightLane({ row, span, seconds }: { row: AnimLayerRow; span: number; seconds: number }) {
+  const params = useDagStore((s) => s.state.nodes[row.id]?.params ?? null);
+  const curve = useMemo(() => layerWeightCurve(params, span), [params, span]);
+  const now = layerWeightAt(params, seconds);
+  const t = laneFraction(seconds, span);
+  const y = (w: number) =>
+    `calc(${TRACK_INSET_PX}px + (100% - ${2 * TRACK_INSET_PX}px) * ${1 - w})`;
+  const label = curve.keyed ? `${now.toFixed(2)} at playhead` : `${now.toFixed(2)} · held`;
+  const keys = `${row.weightKeys} key${row.weightKeys === 1 ? '' : 's'}`;
+  return (
+    <div
+      data-testid={`anim-layers-lane-${row.id}`}
+      data-keyed={curve.keyed}
+      className="absolute inset-0"
+      title={
+        curve.keyed
+          ? `Weight keyed (${keys}), drawn 0 at the bottom to 1 at the top; Curves edits it.`
+          : 'Weight held: not keyed over time.'
+      }
+    >
+      <svg
+        data-testid={`anim-layers-weight-curve-${row.id}`}
+        className="absolute inset-x-0 overflow-visible"
+        style={{
+          top: TRACK_INSET_PX,
+          bottom: TRACK_INSET_PX,
+          height: `calc(100% - ${2 * TRACK_INSET_PX}px)`,
+        }}
+        width="100%"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <polyline
+          points={curve.points.map((p) => `${p.t * 100},${(1 - p.weight) * 100}`).join(' ')}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={curve.keyed ? 2 : 1.5}
+          vectorEffect="non-scaling-stroke"
+          strokeOpacity={curve.keyed ? 1 : 0.6}
+          className="text-accent"
+        />
+      </svg>
+      {curve.keys.map((k) => (
+        <span
+          key={k.seconds}
+          data-testid={`anim-layers-weight-key-${row.id}`}
+          data-seconds={k.seconds}
+          data-weight={k.weight.toFixed(4)}
+          aria-hidden="true"
+          className="absolute h-[8px] w-[8px] -translate-x-1/2 -translate-y-1/2 rotate-45 bg-warn"
+          style={{ left: `${k.t * 100}%`, top: y(k.weight) }}
+        />
+      ))}
+      <span
+        data-testid={`anim-layers-weight-value-${row.id}`}
+        className="pointer-events-none absolute -translate-y-1/2 whitespace-nowrap rounded bg-bg/80 px-1 font-mono text-[10px] text-accent"
+        style={{
+          top: `calc(${TRACK_INSET_PX}px + (100% - ${2 * TRACK_INSET_PX}px) * ${Math.min(0.85, Math.max(0.15, 1 - now))})`,
+          ...(t > 0.75
+            ? { right: `calc(${(1 - t) * 100}% + 8px)` }
+            : { left: `calc(${t * 100}% + 8px)` }),
+        }}
+      >
+        {curve.keyed ? `${label} · ${keys}` : label}
+      </span>
+    </div>
   );
 }
 
