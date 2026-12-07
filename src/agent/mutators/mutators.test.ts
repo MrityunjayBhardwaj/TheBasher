@@ -174,7 +174,8 @@ describe('mutator catalog', () => {
     // 39 → 41 at #1557 — `graph.collapseToTemplate` + `graph.addTemplateInstance`.
     // 41 → 42 at #1550 — `setOutput`, the display and render flags.
     // 42 → 43 at #1927 — `pose.setPoseLayerState`, a pose layer's weight / mute / solo.
-    expect(mutators).toHaveLength(43);
+    // 43 → 44 at #1927 — `pose.editPoseLayerStack`, add / delete / move a layer in the stack.
+    expect(mutators).toHaveLength(44);
     const names = mutators.map((m) => m.name).sort();
     expect(names).toEqual([
       'mutator.animate.bakePose',
@@ -195,6 +196,7 @@ describe('mutator catalog', () => {
       'mutator.nla.setStripBlend',
       'mutator.nla.setStripTiming',
       'mutator.nla.setTrackState',
+      'mutator.pose.editPoseLayerStack',
       'mutator.pose.setPoseLayerState',
       'mutator.randomize',
       'mutator.render.addAIPass',
@@ -2586,7 +2588,8 @@ describe('agent.listMutators tool', () => {
     // 39 → 41 at #1557 — `graph.collapseToTemplate` + `graph.addTemplateInstance`.
     // 41 → 42 at #1550 — `setOutput`.
     // 42 → 43 at #1927 — `pose.setPoseLayerState`, a pose layer's weight / mute / solo.
-    expect(parsed.mutators).toHaveLength(43);
+    // 43 → 44 at #1927 — `pose.editPoseLayerStack`, add / delete / move a layer in the stack.
+    expect(parsed.mutators).toHaveLength(44);
   });
 });
 
@@ -4356,6 +4359,7 @@ import {
   poseBoneMutator as _poseBoneM,
   setPoseMemberModeMutator as _setPoseMemberModeM,
   setPoseLayerStateMutator as _setPoseLayerStateM,
+  editPoseLayerStackMutator as _editPoseLayerStackM,
   renameBoneMutator as _renameBoneM,
   editSkeletonMutator as _editSkeletonM,
   addIkMutator as _addIkM,
@@ -4790,6 +4794,12 @@ describe('V14 deeper non-redundancy — Op-shape probe (issue #22)', () => {
       mutator: _setPoseLayerStateM as MutatorDefinition<unknown>,
       build: buildSceneForPoseLayer,
       spec: { layerId: 'pl_layer', weight: 0.5 },
+    },
+    // #1927 — a layer added on top of the armature's stack: the tab's + Add Layer plan.
+    'mutator.pose.editPoseLayerStack': {
+      mutator: _editPoseLayerStackM as MutatorDefinition<unknown>,
+      build: buildSceneForBoneRename,
+      spec: { object: 'br_arm', edit: { op: 'add' } },
     },
     'mutator.animate.bakePose': {
       mutator: _bakePoseM as MutatorDefinition<unknown>,

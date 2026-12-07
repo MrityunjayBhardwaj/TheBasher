@@ -56,6 +56,7 @@ import { setComponentScopeMutator } from './builders/setComponentScope';
 import { poseBoneMutator } from './builders/poseBone';
 import { setPoseMemberModeMutator } from './builders/setPoseMemberMode';
 import { setPoseLayerStateMutator } from './builders/setPoseLayerState';
+import { editPoseLayerStackMutator } from './builders/editPoseLayerStack';
 import { renameBoneMutator } from './builders/renameBone';
 import { editSkeletonMutator } from './builders/editSkeleton';
 import { addIkMutator } from './builders/addIk';
@@ -99,6 +100,7 @@ export {
   poseBoneMutator,
   setPoseMemberModeMutator,
   setPoseLayerStateMutator,
+  editPoseLayerStackMutator,
   renameBoneMutator,
   editSkeletonMutator,
   addIkMutator,
@@ -204,6 +206,8 @@ export function registerAllMutators(): void {
   // #1927 — a pose LAYER's weight / mute / solo (the stack row's layer state).
   // requiredNodeTypes:['PoseLayer'] is the honest V14 discriminator vs setPoseMemberMode / setTrackState.
   registerMutator(setPoseLayerStateMutator);
+  // #1927 — add / delete / move a pose layer in a character's stack: the Anim Layers tab's own plans.
+  registerMutator(editPoseLayerStackMutator);
   // #1201 — rename a bone, and every record that names it.
   registerMutator(renameBoneMutator);
   registerMutator(editSkeletonMutator);
