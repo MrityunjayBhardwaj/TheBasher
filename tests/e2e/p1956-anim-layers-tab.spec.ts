@@ -248,6 +248,8 @@ test('a character’s layers: added on top, the playhead crosses them, edits are
   await expect(page.getByTestId(`anim-layers-weight-value-${lower}`)).toContainText(
     '0.50 at playhead',
   );
+  // The row reads the same moment as its lane: its badge says the weight playing now.
+  await expect(page.getByTestId(`anim-layers-layer-badge-${lower}`)).toContainText('weight 0.5');
   // The key at 1 s sits under the playhead when the playhead is at 1 s: one mapping for both.
   await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(1));
   await expect(page.getByTestId(`anim-layers-weight-value-${lower}`)).toContainText(

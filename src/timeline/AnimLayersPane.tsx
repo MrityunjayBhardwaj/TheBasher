@@ -80,7 +80,10 @@ export function AnimLayersPane() {
   const view = useMemo(() => animLayersView(state, selectedId), [state, selectedId]);
   // #1927 — each row is the shared layer row, read through `layerView` at the playhead (read ==
   // render, so a keyed weight shows the weight played now), off the pose lane's stack rows.
-  const playhead = usePlayheadFor(view.subject);
+  // Through the layers too, not only the character: an armature's own value does not move with
+  // time, so a row whose weight is keyed would hold the moment it last drew (its badge said
+  // "weight 0" while its lane said 0.50 at the playhead).
+  const playhead = usePlayheadFor(view.subject, ...view.rows.map((r) => r.id));
   const ctx = useMemo<EvalCtx>(
     () => ({
       time: { frame: playhead.frame, seconds: playhead.seconds, normalized: playhead.normalized },
