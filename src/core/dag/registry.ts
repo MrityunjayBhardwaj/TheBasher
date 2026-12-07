@@ -452,12 +452,36 @@ function assertDefinition(def: NodeDefinition): void {
   assertMainInput(def);
   assertBodyInputDeclarations(def);
   assertOwnKeys(def);
+  assertOptionLabels(def);
 }
 
 /**
  * #1958 — a curve a node keeps for a param must be for a param it has: otherwise the diamond and I
  * would key a curve under a name nothing reads, and the read would show a value nothing renders.
  */
+/** #1927 — the word an enum value is shown as (`NodeDefinition.optionLabels`), else the value. */
+export function optionLabelOf(type: string | undefined, param: string, value: string): string {
+  return (type ? getNodeType(type)?.optionLabels?.[param]?.[value] : undefined) ?? value;
+}
+
+/** #1927 — an option label must name a value its param takes, or it labels nothing anyone sees. */
+function assertOptionLabels(def: NodeDefinition): void {
+  type Field = { safeParse?: (v: unknown) => { success: boolean } } | undefined;
+  const shape = paramFieldsOf(def) as Record<string, Field> | null;
+  for (const [param, labels] of Object.entries(def.optionLabels ?? {})) {
+    const field = shape?.[param];
+    const refused = Object.keys(labels).filter(
+      (v) => typeof field?.safeParse !== 'function' || !field.safeParse(v).success,
+    );
+    if (refused.length > 0) {
+      throw new Error(
+        `registerNodeType(${def.type}): optionLabels.${param} labels ${refused.join(', ')}, which ` +
+          `the param does not take. The label would never be shown.`,
+      );
+    }
+  }
+}
+
 function assertOwnKeys(def: NodeDefinition): void {
   const own = Object.keys(def.ownKeys ?? {});
   if (own.length === 0) return;

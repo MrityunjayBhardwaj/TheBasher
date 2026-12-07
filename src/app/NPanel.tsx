@@ -64,7 +64,7 @@ import type {
 } from '../nodes/types';
 import { useDagStore } from '../core/dag/store';
 import { paramWiredFrom } from './wiredParam';
-import { getNodeType } from '../core/dag/registry';
+import { getNodeType, optionLabelOf } from '../core/dag/registry';
 import { nodeRefCandidates, type NodeRefKind } from './nodeRefCandidates';
 import {
   exposeParams,
@@ -1055,6 +1055,8 @@ function EnumField({
   options: readonly string[];
 }) {
   const dispatch = useDagStore((s) => s.dispatch);
+  // #1927 — a value shown by its declared word (`optionLabels`), stored as it is.
+  const type = useDagStore((s) => s.state.nodes[nodeId]?.type);
   return (
     <label className="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-fg/80">
       <span className="font-mono text-fg/60">{label}</span>
@@ -1072,7 +1074,7 @@ function EnumField({
       >
         {options.map((o) => (
           <option key={o} value={o}>
-            {o}
+            {optionLabelOf(type, paramPath, o)}
           </option>
         ))}
       </select>

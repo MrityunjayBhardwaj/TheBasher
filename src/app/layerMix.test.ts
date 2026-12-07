@@ -69,6 +69,7 @@ describe('mixOf — the bar reads the declared mix', () => {
       at: { nodeId: 'top', param: 'opacity' },
       mode: 'screen',
       modes: ['normal', 'add', 'multiply', 'screen'],
+      modeLabels: { normal: 'normal', add: 'add', multiply: 'multiply', screen: 'screen' },
     } satisfies MixView);
     // Unset, the schema's defaults: what the layer composites with.
     const bare = layered();
@@ -83,6 +84,7 @@ describe('mixOf — the bar reads the declared mix', () => {
       at: null,
       mode: null,
       modes: [],
+      modeLabels: {},
     });
     const held = mixOf(m.state, rowIn(m.state, m.barrel, 'barrelAim'));
     const value = influenceOf(m.state, m.barrel.node, 'barrelAim');
@@ -93,6 +95,7 @@ describe('mixOf — the bar reads the declared mix', () => {
       at: { nodeId: (value as { nodeId: string }).nodeId, param: 'value' },
       mode: null,
       modes: [],
+      modeLabels: {},
     });
   });
 
@@ -315,6 +318,8 @@ describe('the pose layer’s mix (#1927, #1958)', () => {
       at: { nodeId: 'L', param: 'weight' },
       mode: 'additive',
       modes: ['override', 'additive', 'ik'],
+      // Stored `additive`, shown `combine`: its fold is Blender's Combine (#1927).
+      modeLabels: { override: 'override', additive: 'combine', ik: 'ik' },
     } satisfies MixView);
   });
 
@@ -335,5 +340,23 @@ describe('the pose layer’s mix (#1927, #1958)', () => {
     const after = planned(s, out, { kind: 'mix', row: 'L', amount: 0.3, mode: 'ik' });
     expect(after.nodes.L.params).toMatchObject({ weight: 0.3, mode: 'ik' });
     expect(refusal(s, out, { kind: 'mix', row: 'L', mode: 'screen' })).toMatch(/screen/);
+  });
+});
+
+describe('option labels (#1927)', () => {
+  it('a label must name a value its param takes, by name, or registration refuses it', () => {
+    expect(() =>
+      registerNodeType({
+        type: 'TmpOptionLabelProbe',
+        version: 1,
+        pure: true,
+        cost: 'cheap',
+        paramSchema: z.object({ mode: z.enum(['a', 'b']).default('a') }),
+        inputs: {},
+        outputs: { out: { type: 'Number', cardinality: 'single' } },
+        optionLabels: { mode: { c: 'see' } },
+        evaluate: () => 1,
+      } as never),
+    ).toThrow(/optionLabels\.mode labels c/);
   });
 });

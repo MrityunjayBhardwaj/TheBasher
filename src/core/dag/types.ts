@@ -888,6 +888,13 @@ export interface NodeDefinition<P = unknown, O = unknown> {
    */
   ownKeys?: Readonly<Record<string, OwnKeyedParam>>;
   /**
+   * #1927 — what a person reads an enum param's values as, where that differs from the stored
+   * value: a pose layer's `additive` mode is Blender's Combine (its fold is Combine's, by type), so
+   * it is shown as `combine` while files and the agent keep `additive`. Unlisted values show as
+   * stored. Read through `optionLabelOf`, so every select and badge says the same word.
+   */
+  optionLabels?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
    * #394 (PLAN-3 P6) — where each of this node's params RENDERS: param key →
    * section id. Declared beside the schema, because "which card does this param
    * belong on?" is a property of the node, not of a central table.

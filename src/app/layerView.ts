@@ -27,7 +27,7 @@
 
 import type { z } from 'zod';
 import type { EvaluatorCache } from '../core/dag/evaluator';
-import { getNodeType, LAYER_LANES, mainInputOfType } from '../core/dag/registry';
+import { getNodeType, LAYER_LANES, mainInputOfType, optionLabelOf } from '../core/dag/registry';
 import type { DagState } from '../core/dag/state';
 import { templatesOf } from '../core/dag/templates';
 import type { EvalCtx, MixNoneReason, OperatorSection } from '../core/dag/types';
@@ -211,7 +211,9 @@ export function layerView(
   const badges: string[] = [];
   if (influence !== null && influence !== '1') badges.push(influence);
   if (pose) {
-    if (pose.mode !== PoseLayerParams.shape.mode.parse(undefined)) badges.push(pose.mode);
+    if (pose.mode !== PoseLayerParams.shape.mode.parse(undefined)) {
+      badges.push(optionLabelOf(row.nodeType, 'mode', pose.mode));
+    }
     if (pose.weight !== 1) badges.push(`weight ${formatValue(pose.weight)}`);
     if (pose.solo) badges.push('solo');
   }
@@ -253,6 +255,8 @@ export type MixView =
       readonly at: { readonly nodeId: string; readonly param: string } | null;
       readonly mode: string | null;
       readonly modes: readonly string[];
+      /** What each mode is shown as (`optionLabelOf`): `additive` reads `combine` (#1927). */
+      readonly modeLabels: Readonly<Record<string, string>>;
     }
   | { readonly kind: 'none'; readonly why: MixNoneReason };
 
@@ -295,14 +299,24 @@ export function mixOf(
       at: { nodeId: row.nodeId, param: mix.amount },
       mode: typeof mode === 'string' ? mode : null,
       modes,
+      modeLabels: Object.fromEntries(
+        modes.map((m) => [m, optionLabelOf(row.nodeType, mix.mode, m)]),
+      ),
     };
   }
   const factor = row.blend?.factor;
   if (!row.blend || !factor) {
-    return { kind: 'wrap', amount: row.blend ? 'wired' : 1, at: null, mode: null, modes: [] };
+    return {
+      kind: 'wrap',
+      amount: row.blend ? 'wired' : 1,
+      at: null,
+      mode: null,
+      modes: [],
+      modeLabels: {},
+    };
   }
   if (state.nodes[factor.node]?.type !== 'Value') {
-    return { kind: 'wrap', amount: 'wired', at: null, mode: null, modes: [] };
+    return { kind: 'wrap', amount: 'wired', at: null, mode: null, modes: [], modeLabels: {} };
   }
   return {
     kind: 'wrap',
@@ -310,5 +324,6 @@ export function mixOf(
     at: { nodeId: factor.node, param: 'value' },
     mode: null,
     modes: [],
+    modeLabels: {},
   };
 }

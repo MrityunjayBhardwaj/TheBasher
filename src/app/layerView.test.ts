@@ -294,7 +294,8 @@ describe('#1927 P1 — the row speaks the pose vocabulary, dispatched by LANE no
   it('the badge says only what is off the default: none at override/1/unsoloed (#1894 S2)', () => {
     expect(poseRow(1).badge).toBeNull();
     expect(poseRow(0.3).badge).toBe('weight 0.3');
-    expect(poseRow(1, { mode: 'additive', solo: true }).badge).toBe('additive · solo');
+    // #1927 — the mode reads by its declared word: `additive` folds as Blender's Combine.
+    expect(poseRow(1, { mode: 'additive', solo: true }).badge).toBe('combine · solo');
   });
 
   it('a keyed weight INSIDE [0,1] passes through (the fold uses it verbatim)', () => {

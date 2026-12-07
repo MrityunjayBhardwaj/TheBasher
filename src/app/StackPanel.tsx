@@ -788,7 +788,7 @@ function MixBar({
           >
             {mix.modes.map((m) => (
               <option key={m} value={m}>
-                {m}
+                {mix.modeLabels[m] ?? m}
               </option>
             ))}
           </select>

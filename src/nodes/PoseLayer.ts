@@ -596,6 +596,9 @@ export const PoseLayerNode: NodeDefinition<PoseLayerParams, PosedSkeletonValue> 
   inputs: { pose: { type: 'PosedSkeleton', cardinality: 'single', owns: 'stack' } },
   outputs: { out: { type: 'PosedSkeleton', cardinality: 'single' } },
   inspectorSections: ['animate'],
+  // #1927 — `additive` folds as Blender's Combine (add, multiply for scale, quaternion multiply),
+  // so a Blender animator reads it by that name. Stored and spoken to the agent as `additive`.
+  optionLabels: { mode: { additive: 'combine' } },
   // #1958 — the weight's keys live in `channels` (component `weight`), so the diamond, I and
   // Auto-Key key it there, and every read shows the weight the fold uses.
   // Read off the stored params as the other pose readers do, not re-parsed: the diamond asks on
