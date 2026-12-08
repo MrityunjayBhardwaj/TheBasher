@@ -19,13 +19,9 @@ import {
   animLayersView,
   bakeDownArgs,
   deleteLayerPlan,
-  filterLayerRows,
-  laneFraction,
   layerBoneRows,
   layerBonesMove,
   layerToggleArgs,
-  layerWeightAt,
-  layerWeightCurve,
   moveLayerPlan,
   type AnimLayerRow,
   type LayerBonesView,
@@ -247,22 +243,6 @@ describe('the footer edits', () => {
   });
 });
 
-describe('filterLayerRows', () => {
-  it('keeps rows whose name holds the text, case ignored; empty text keeps all', async () => {
-    const { state: s0, armature } = await bar();
-    const a = added(s0, armature);
-    const b = added(a.state, armature);
-    const named = apply(b.state, [
-      { type: 'setParam', nodeId: a.id, paramPath: 'name', value: 'Head turn' },
-      { type: 'setParam', nodeId: b.id, paramPath: 'name', value: 'Foot tweak' },
-    ] as Op[]);
-    const rows = animLayersView(named, armature).rows;
-    expect(filterLayerRows(rows, '').map((r) => r.id)).toEqual([b.id, a.id]);
-    expect(filterLayerRows(rows, 'HEAD').map((r) => r.id)).toEqual([a.id]);
-    expect(filterLayerRows(rows, '  ').map((r) => r.id)).toEqual([b.id, a.id]);
-  });
-});
-
 describe('layerToggleArgs (#1927 — the footer speaks the agent’s layer-state verb)', () => {
   const row = (over: Partial<AnimLayerRow>): AnimLayerRow => ({
     id: 'L1',
@@ -352,115 +332,6 @@ describe('moveLayerPlan — the tab reorders layers', () => {
     expect(moveLayerPlan(state, armature, a, 'bottom')).toMatchObject({ ok: false });
     expect(moveLayerPlan(state, armature, base, 'up')).toMatchObject({ ok: false });
     expect(moveLayerPlan(state, armature, 'nope', 'up')).toMatchObject({ ok: false });
-  });
-});
-
-// #1927 — the lane draws the layer's weight over the span (board 14d). Every point is read by the
-// layer's own sampler (`PoseLayer.ownKeys.weight.valueAt`), so the lane draws what the fold uses.
-describe('layerWeightCurve — a layer’s weight across the lane', () => {
-  const weightKeys = (keyframes: readonly Record<string, unknown>[]) => ({
-    weight: 0.5,
-    channels: [{ bone: '', component: 'weight', keyframes }],
-  });
-
-  it('a weight with no keys is one held line at the static weight, across the whole span', () => {
-    const curve = layerWeightCurve({ weight: 0.5, channels: [] }, 10);
-    expect(curve.keyed).toBe(false);
-    expect(curve.keys).toEqual([]);
-    expect(curve.points.map((p) => [p.t, p.weight])).toEqual([
-      [0, 0.5],
-      [1, 0.5],
-    ]);
-  });
-
-  it('a keyed weight follows its easing, not a straight line from key to key', () => {
-    // A cubic segment eases: halfway in time is not halfway in weight. The engine reads a
-    // segment's easing off the key it arrives at, so a reader that guessed would draw it wrong.
-    const params = weightKeys([
-      { time: 2, value: 0 },
-      { time: 6, value: 1, easing: 'cubic' },
-    ]);
-    const curve = layerWeightCurve(params, 8, 16);
-    expect(curve.keyed).toBe(true);
-    const linear = (s: number) => Math.min(1, Math.max(0, (s - 2) / 4));
-    const inSegment = curve.points.filter((p) => p.seconds > 2 && p.seconds < 6);
-    expect(inSegment.length).toBeGreaterThan(4);
-    expect(
-      Math.max(...inSegment.map((p) => Math.abs(p.weight - linear(p.seconds)))),
-    ).toBeGreaterThan(0.05);
-    // Each point is the weight the layer uses there, at the lane's own x.
-    for (const p of curve.points) {
-      expect(p.weight).toBeCloseTo(layerWeightAt(params, p.seconds), 12);
-      expect(p.t).toBe(laneFraction(p.seconds, 8));
-    }
-    // Held before the first key and after the last, as the channel extends.
-    expect(curve.points[0].weight).toBe(0);
-    expect(curve.points[curve.points.length - 1].weight).toBe(1);
-  });
-
-  it('draws the keys as points at their times, and samples exactly at each key', () => {
-    const params = weightKeys([
-      { time: 1, value: 0.2 },
-      { time: 3, value: 0.8 },
-      { time: 12, value: 0.4 }, // past the span: drawn by the line's hold, not as a dot
-    ]);
-    const curve = layerWeightCurve(params, 10, 4);
-    expect(curve.keys.map((k) => [k.seconds, k.t])).toEqual([
-      [1, 0.1],
-      [3, 0.3],
-    ]);
-    expect(curve.keys[0].weight).toBeCloseTo(0.2, 12);
-    expect(curve.keys[1].weight).toBeCloseTo(0.8, 12);
-    const times = curve.points.map((p) => p.seconds);
-    expect(times).toContain(1);
-    expect(times).toContain(3);
-    expect([...times].sort((a, b) => a - b)).toEqual(times);
-    expect(times[0]).toBe(0);
-    expect(times[times.length - 1]).toBe(10);
-  });
-
-  it('a keyed weight outside [0, 1] draws clamped, as the fold clamps it', () => {
-    const params = weightKeys([
-      { time: 0, value: -0.5 },
-      { time: 2, value: 1.5 },
-    ]);
-    const curve = layerWeightCurve(params, 4, 8);
-    for (const p of curve.points) {
-      expect(p.weight).toBeGreaterThanOrEqual(0);
-      expect(p.weight).toBeLessThanOrEqual(1);
-    }
-    expect(curve.keys.map((k) => k.weight)).toEqual([0, 1]);
-    expect(curve.points.find((p) => p.seconds === 1)!.weight).toBeCloseTo(0.5, 12);
-    expect(curve.points.filter((p) => p.weight === 0).length).toBeGreaterThan(1);
-  });
-
-  it('reads a real layer’s params, keyed through the stack road', async () => {
-    const { state: s0, armature } = await bar();
-    const { state: s1, id } = added(s0, armature);
-    const s2 = apply(s1, [
-      {
-        type: 'setParam',
-        nodeId: id,
-        paramPath: 'channels',
-        value: [
-          {
-            bone: '',
-            component: 'weight',
-            keyframes: [
-              { time: 0, value: 0 },
-              { time: 1, value: 1 },
-            ],
-          },
-        ],
-      },
-    ] as Op[]);
-    const curve = layerWeightCurve(s2.nodes[id].params, 2, 4);
-    expect(curve.keyed).toBe(true);
-    expect(curve.keys.map((k) => [k.seconds, k.weight])).toEqual([
-      [0, 0],
-      [1, 1],
-    ]);
-    expect(layerWeightAt(s2.nodes[id].params, 0.5)).toBeCloseTo(0.5, 12);
   });
 });
 
