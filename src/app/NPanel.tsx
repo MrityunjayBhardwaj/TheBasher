@@ -162,6 +162,7 @@ import { StackFrame, useStackFrameView } from './StackFrame';
 import { ObjectLayerSurfacePanel } from './ObjectLayerSurfacePanel';
 import { goToLayerRow } from './goToLayerRow';
 import { FRAME_SECTIONS, frameStackOf, type StackKind } from './stackFrameModel';
+import { AnimLayersStack } from './AnimLayersStack';
 import { MotionGenerateCookConnector } from './asset/MotionGenerateCookConnector';
 import { BakePoseConnector } from './animate/BakePoseConnector';
 import { WrapInRigConnector } from './animate/WrapInRigConnector';
@@ -5522,11 +5523,21 @@ export function NodeParams({ nodeId }: { nodeId: string }) {
       : [];
   const drawable = [
     ...new Set([...mainFramed, ...linkedFramed].map((id) => frameStackOf(frameView, id)!)),
+    // #1988 — the pose lane is a tab with no inspector section, so it is not reached through the
+    // section map above; it is drawable whenever the selection resolves to a character.
+    ...(frameView?.animLayers ? (['animLayers'] as StackKind[]) : []),
   ];
   // `belowList` (#1961) is the frame's "Pick a row" line. It goes into the FIRST section the frame
   // draws, under that section's list and above the rows that follow it, which are the picked row's
   // settings when a row is picked: the line points at the settings, not at the list.
   const renderStack = (kind: StackKind, belowList: ReactNode) => {
+    // #1988 — the pose lane is not section-driven: draw it as the shared stack panel plus the pose
+    // extras, handed the character the frame resolved.
+    if (kind === 'animLayers') {
+      return frameView?.animLayers ? (
+        <AnimLayersStack subject={frameView.animLayers.subject} belowList={belowList} />
+      ) : null;
+    }
     const mainIds = FRAME_SECTIONS[kind].filter((id) => mainFramed.includes(id));
     const linkedIds = linkedDataId
       ? FRAME_SECTIONS[kind].filter((id) => linkedFramed.includes(id))
