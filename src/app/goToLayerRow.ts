@@ -15,7 +15,8 @@
 //     the path, never from a lane, so the surface's closed lane union stays as it is.
 //   - channel: the Curves tab, on that channel, as a proposal line on a channel goes.
 //   - strip: the NLA tab, with the object selected (a synthetic strip has no node of its own).
-//   - pose: the Anim Layers tab, with the object selected (the tab reads the selected character).
+//   - pose: the inspector's Anim Layers tab (#1988), with the character selected — the same frame
+//     route as modifiers and constraints, no longer a bottom-drawer tab.
 //
 // A group's header emits its lane with `rowNodeId: null` (#1894 S4): the same routes, on the object,
 // with no row chosen — the frame turns to the lane's stack, or its drawer tab opens.
@@ -76,7 +77,7 @@ export function layerRowRoute(pick: LayerRowPick): LayerRowRoute {
     case 'strip':
       return route({ select: pick.objectId, drawer: 'nla' });
     case 'pose':
-      return route({ select: pick.objectId, drawer: 'animLayers' });
+      return route({ select: pick.objectId, stack: 'animLayers' });
   }
 }
 

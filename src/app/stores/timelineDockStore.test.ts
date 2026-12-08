@@ -67,12 +67,11 @@ describe('timelineDockStore', () => {
     expect(mod.useTimelineDockStore.getState().activeTab).toBe('curve');
   });
 
-  it("#1956 — the 'animLayers' tab is a tab: it is kept, persisted and survives re-init", async () => {
-    useTimelineDockStore.getState().setActiveTab('animLayers');
-    expect(useTimelineDockStore.getState().activeTab).toBe('animLayers');
+  it("#1988 — a persisted 'animLayers' tab (retired to the right panel) coerces to the default", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeTab: 'animLayers' }));
     vi.resetModules();
     const mod = await import('./timelineDockStore');
-    expect(mod.useTimelineDockStore.getState().activeTab).toBe('animLayers');
+    expect(mod.useTimelineDockStore.getState().activeTab).toBe('dopesheet');
   });
 
   it("persistence round-trip for the 'nla' tab (#283 Phase 5) — survives re-init", async () => {

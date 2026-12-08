@@ -61,10 +61,11 @@ describe('layerRowRoute', () => {
     });
   });
 
-  it('a pose row opens Anim Layers on the object', () => {
+  it('a pose row opens the Anim Layers stack tab on the character (#1988)', () => {
     expect(layerRowRoute(pick('pose', 'layer1', null))).toMatchObject({
       select: 'obj',
-      drawer: 'animLayers',
+      stack: 'animLayers',
+      drawer: null,
     });
   });
 
@@ -101,6 +102,11 @@ describe('layerRowRoute', () => {
       activeChannel: null,
     });
     expect(layerRowRoute(pick('strip', null, null)).drawer).toBe('nla');
-    expect(layerRowRoute(pick('pose', null, null)).drawer).toBe('animLayers');
+    // #1988 — pose is a frame stack now, not a drawer tab.
+    expect(layerRowRoute(pick('pose', null, null))).toMatchObject({
+      select: 'obj',
+      stack: 'animLayers',
+      drawer: null,
+    });
   });
 });

@@ -228,27 +228,27 @@ describe('G6 — order and blend are the stack panel’s alone', () => {
   });
 });
 
-// #1927 — design board 14d: one row component, two containers. The stack panel (a static list) and
-// the Anim Layers lanes (time-aware) both draw a layer through `LayerRow`, and nothing else draws
-// one: a second hand-made row is how the two views drifted before (the tab drew its own weight and
-// mode, and its weight could not be keyed, #1958).
-describe('one layer row, two containers (#1927)', () => {
+// #1988 — one row component, ONE container. Design board 14d split layers into a static list and a
+// time-aware pane because a layer's weight was keyed over time; #1958 made weight an ordinary
+// channel, so the pose lane is just another lane the stack panel draws (the drawer's Anim Layers tab
+// is retired). `LayerRow` is drawn in ONE place — the stack panel — and nothing else draws a layer
+// row: a second hand-made row is how the two views drifted before (the retired pane drew its own
+// weight and mode, and its weight could not be keyed).
+describe('one layer row, one container (#1988)', () => {
   const files = components();
 
-  it('the stack panel and the Anim Layers lanes both draw their rows as <LayerRow>', () => {
+  it('only the stack panel draws a layer as <LayerRow>', () => {
     const drawers = [...files]
       .filter(([, code]) => /<LayerRow\b/.test(code))
       .map(([path]) => path)
       .sort();
-    expect(drawers).toEqual(['app/StackPanel.tsx', 'timeline/AnimLayersPane.tsx']);
+    expect(drawers).toEqual(['app/StackPanel.tsx']);
   });
 
-  it('neither container draws a layer’s name, badge or eye itself', () => {
-    for (const path of ['app/StackPanel.tsx', 'timeline/AnimLayersPane.tsx']) {
-      const code = files.get(path)!;
-      expect(code, path).not.toMatch(/-badge-\$\{/);
-      expect(code, path).not.toMatch(/view\.muted \? '◌' : '●'/);
-    }
+  it('the stack panel draws no layer’s name, badge or eye itself (LayerRow owns them)', () => {
+    const code = files.get('app/StackPanel.tsx')!;
+    expect(code).not.toMatch(/-badge-\$\{/);
+    expect(code).not.toMatch(/view\.muted \? '◌' : '●'/);
   });
 });
 
@@ -272,10 +272,10 @@ function sources(): Map<string, string> {
   return out;
 }
 
-// #1927 — G6 is "one owner of order per lane", not "one file": the stack panel owns the static
-// lanes (modifiers, constraints, materials, drivers), and the Anim Layers tab owns the pose lane,
-// as Blender's NLA editor owns its tracks' order. Both run the planner's one `move` edit. A third
-// place that moves rows is what this reds on.
+// #1927/#1988 — G6 is "one owner of order per lane", not "one file": the stack panel owns row order
+// for every lane the inspector draws, the pose lane included (#1988). `animLayersModel` still names a
+// `move` — now the agent's pose-layer reorder verb (editPoseLayerStack) — which runs the planner's
+// one `move` edit, one undo step. A third place that moves rows is what this reds on.
 describe('G6 — one owner of order per lane (#1927)', () => {
   const files = sources();
 
@@ -292,7 +292,7 @@ describe('G6 — one owner of order per lane (#1927)', () => {
     expect(movers).toEqual([
       'app/StackPanel.tsx', // the static lanes' owner
       'app/stackEdit.ts', // the planner: where the edit is defined and done
-      'timeline/animLayersModel.ts', // the pose lane's owner, for the Anim Layers tab
+      'timeline/animLayersModel.ts', // the agent's pose-layer reorder verb (#1988)
     ]);
   });
 });

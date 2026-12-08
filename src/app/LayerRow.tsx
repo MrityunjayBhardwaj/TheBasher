@@ -12,8 +12,8 @@
 // so each container keeps its own road for them. The row's own drag props (the stack panel's
 // reorder) pass through `rowProps`.
 //
-// REF: issue #1927; design board 14d (`LayerTwoContainers.dc.html`); src/app/layerView.ts (RowView);
-//      src/app/StackPanel.tsx; src/timeline/AnimLayersPane.tsx.
+// REF: issues #1927, #1988; src/app/layerView.ts (RowView); src/app/StackPanel.tsx (its one
+//      container, the pose lane included since #1988).
 
 import type { HTMLAttributes, ReactNode } from 'react';
 import type { RowView } from './layerView';
