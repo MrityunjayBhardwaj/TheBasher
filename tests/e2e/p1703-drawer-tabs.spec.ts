@@ -1,7 +1,7 @@
-// #1703 — the bottom drawer's decided tab set: Shots · Dopesheet · NLA · Anim Layers (#1956) · Curves · Nodes · Library
+// #1703 — the bottom drawer's decided tab set: Shots · Dopesheet · NLA · Curves · Nodes · Library
 // (Controllers stays after them until its fate is decided). Shots left the left panel for the
-// drawer, the node view left the space switcher for the Nodes tab, and Library holds the asset
-// library (#1707). Nodes opens taller than the others.
+// drawer, the node view left the space switcher for the Nodes tab, Library holds the asset library
+// (#1707), and Anim Layers left for the right panel's stack tabs (#1988). Nodes opens taller.
 import { expect, test } from './_fixtures';
 import { openDrawerTab } from './_drawer';
 
@@ -26,7 +26,6 @@ test('the drawer shows the decided tabs, in the decided order', async ({ page })
     'Shots',
     'Dopesheet',
     'NLA',
-    'Anim Layers',
     'Curves',
     'Nodes',
     'Library',

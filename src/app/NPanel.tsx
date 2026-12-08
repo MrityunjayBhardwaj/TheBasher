@@ -227,6 +227,10 @@ interface OverrideInfo {
   readonly marked: boolean;
 }
 
+/** #1988 — the pose-layer params the Anim Layers tab already edits (mix bar: weight + mode; the
+ *  extras: solo; the row's eye: mute), so the inspector does not draw them again as rows below. */
+const POSE_TAB_PARAMS: ReadonlySet<string> = new Set(['weight', 'mode', 'solo', 'mute']);
+
 /**
  * The decorator contract for one node's one param path, or undefined when that node type
  * tracks no overrides / the field is not covered (the ~38 types that carry no set, and
@@ -5441,6 +5445,10 @@ export function NodeParams({ nodeId }: { nodeId: string }) {
     linkedDataId ? sectionsOf(s.state, linkedDataId) : NO_SECTIONS,
   );
   const framed = (sectionId: SectionId) => frameStackOf(frameView, sectionId) !== null;
+  // #1988 — a selected pose layer is edited in the Anim Layers tab (weight and mode on its mix bar,
+  // solo in the extras, mute as the row's eye), so those four params are not drawn again as rows
+  // below the frame. Its other params — an IK chain, members — still render there.
+  const poseLayerFramed = frameView?.member === 'animLayers';
 
   if (!node) return null;
 
@@ -5456,6 +5464,7 @@ export function NodeParams({ nodeId }: { nodeId: string }) {
   for (const [key, value] of Object.entries((node.params ?? {}) as Record<string, unknown>)) {
     if (isInputBinding(value)) continue; // socket binding, not param
     if (refKeys?.has(key)) continue; // ref params render in the block above
+    if (poseLayerFramed && POSE_TAB_PARAMS.has(key)) continue; // shown in the Anim Layers tab (#1988)
     // A param a custom control renders is never ALSO a row. Asked of the shared table rather
     // than restated here, and asked before grouping because such a key need not route to any
     // section at all — the per-submesh slot index does not, and would otherwise land in the

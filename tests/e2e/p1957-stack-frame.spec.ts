@@ -1,11 +1,11 @@
-// #1957 — the frame around the inspector's stacks: a Modifiers · Constraints · Materials switch with
-// counts, a flow strip in apply order that takes you to each stack (Anim layers opens the drawer
-// tab), no presets bar (no stack presets exist), and a picked row's settings below the list.
+// #1957 — the frame around the inspector's stacks: a Modifiers · Constraints · Materials · Anim
+// Layers switch with counts, a flow strip in apply order that takes you to each stack, no presets
+// bar (no stack presets exist), and a picked row's settings below the list.
 //
 // The box gets a Track To and an Array through the panels' own builders. The switch shows one
 // stack at a time, drawn inside the frame (#1959); picking the Array row keeps the frame on
 // Modifiers and its settings follow below the selected-row line. The skinned bar's armature puts
-// Anim layers first in the flow, and that step opens the drawer on the Anim Layers tab.
+// Anim layers first in the flow, and that step selects the inspector's Anim Layers tab (#1988).
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
@@ -163,12 +163,13 @@ test('a character: Anim layers leads the flow and opens the drawer’s Anim Laye
   await select(page, armature);
   const steps = page.getByTestId('stack-frame-flow').getByRole('button');
   await expect(steps.first()).toHaveText(/Anim layers\s*0/);
-  await expect(page.getByTestId('timeline-drawer')).toHaveAttribute('data-open', 'false');
+  // #1988 — the flow step selects the inspector's own Anim Layers tab; no bottom drawer involved.
   await page.getByTestId('stack-frame-flow-animLayers').click();
-  await expect(page.getByTestId('timeline-drawer')).toHaveAttribute('data-open', 'true');
-  await expect(page.getByTestId('timeline-tab-animLayers')).toHaveAttribute(
+  await expect(page.getByTestId('stack-frame-tab-animLayers')).toHaveAttribute(
     'aria-selected',
     'true',
   );
-  await expect(page.getByTestId('anim-layers-subject')).toBeVisible();
+  await expect(page.getByTestId('stack-frame')).toHaveAttribute('data-shown', 'animLayers');
+  await expect(page.getByTestId('anim-layer-stack')).toBeVisible();
+  await expect(page.getByTestId('anim-layer-base')).toContainText('locked');
 });

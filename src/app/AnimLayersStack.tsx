@@ -54,13 +54,15 @@ export function AnimLayersStack({
 
   return (
     <div data-testid="anim-layer-stack" className="flex flex-col gap-1.5 px-3 py-1">
-      {/* The pose lane, drawn by the shared stack panel — minus the base, which is locked below so
-          the generic toolbar never offers to move or delete the character's own motion. */}
+      {/* The pose lane, drawn by the shared stack panel — only the layers and rigs above the base.
+          The base is locked below (so the generic toolbar never offers to move or delete the
+          character's own motion), and the source the base reads (a Skeleton, a clip) is not a layer,
+          so it is left out rather than drawn as a "same node" reference row. */}
       <StackPanel
         output={{ node: subject, socket: 'out' }}
         lane="pose"
         testIdPrefix="anim-layer"
-        only={baseId ? (node) => node.id !== baseId : undefined}
+        only={(node) => node.id !== baseId && (node.type === 'PoseLayer' || node.type === 'Rig')}
         emptyLabel="No layers above the base yet: + puts one on top, applied last."
       />
       {view.base ? <BaseRow base={view.base} selected={selectedId === view.base.id} /> : null}

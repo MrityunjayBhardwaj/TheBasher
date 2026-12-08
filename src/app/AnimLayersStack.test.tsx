@@ -17,6 +17,9 @@ import { applyOp } from '../test-utils/committedApplyOp';
 import { useDagStore } from '../core/dag/store';
 import { useSelectionStore } from './stores/selectionStore';
 import { addLayerPlan } from '../timeline/animLayersModel';
+import { offersAt } from './stackPanelModel';
+import { stackOf } from './stackTree';
+import { mainInputOfType } from '../core/dag/registry';
 import { AnimLayersStack } from './AnimLayersStack';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,5 +90,17 @@ describe('AnimLayersStack — the pose lane as a shared stack panel (#1988)', ()
     expect(container.querySelector('[data-testid="anim-layer-extras"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="anim-layer-solo"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="anim-layer-bake"]')).not.toBeNull();
+  });
+
+  it("the shared panel's + offers a PoseLayer on the pose lane (so Add works like other tabs)", async () => {
+    const { state, armature } = await characterWithLayer();
+    // PoseLayer must have a main input, or offersAt skips it for an `above` placement and the "+"
+    // menu is empty — the one risk the generic panel introduces for the pose lane.
+    expect(mainInputOfType('PoseLayer')).toBeTruthy();
+    const top = stackOf(state, { node: armature, socket: 'out' })[0];
+    if (top?.kind !== 'node') throw new Error('no stack top');
+    const firstPose = top.groups.find((g) => g.socket === 'pose')!.rows[0];
+    const offers = offersAt(state, { node: armature, socket: 'out' }, { above: firstPose.key });
+    expect(offers.map((o) => o.type)).toContain('PoseLayer');
   });
 });

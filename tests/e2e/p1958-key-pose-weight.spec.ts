@@ -1,10 +1,10 @@
 // #1958 — keying a pose layer's weight keys it where the layer keeps it.
 //
-// The native skinned bar imports as an armature whose pose reads a base layer. A layer is added from
-// the Anim Layers tab and its weight set to 0.4 there. Then I over the weight (and, at another
-// frame, the diamond) keys it: the key lands inside the layer, in its `weight` curve at the playhead,
-// no channel node is made beside it, the diamond lights, and the lane says the weight is keyed.
-// One I is one undo step.
+// The native skinned bar imports as an armature whose pose reads a base layer. A layer is added in
+// the inspector's Anim Layers tab (#1988) and its weight set to 0.4 on the shared mix bar. Then I
+// over the mix bar (and, at another frame, the diamond) keys it: the key lands inside the layer, in
+// its `weight` curve at the playhead, no channel node is made beside it, and the diamond lights. One
+// I is one undo step.
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
@@ -67,10 +67,16 @@ const params = (page: Page, id: string) =>
   page.evaluate((x) => (window as unknown as W).__basher_dag.getState().state.nodes[x]?.params, id);
 
 async function openTab(page: Page) {
-  await page.getByTestId('timeline-drawer-toggle').click();
-  await page.getByTestId('timeline-tab-animLayers').click();
-  await expect(page.getByTestId('anim-layers-pane')).toBeVisible();
+  await page.getByTestId('stack-frame-tab-animLayers').click();
+  await expect(page.getByTestId('anim-layer-stack')).toBeVisible();
 }
+
+async function addLayer(page: Page) {
+  await page.getByTestId('anim-layer-add-first').click();
+  await page.getByTestId('anim-layer-offer-PoseLayer').click();
+}
+
+test.use({ sidePanels: 'open' });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -102,23 +108,29 @@ test('I over a pose layer’s weight keys it inside the layer, at the playhead (
   const { armature } = await importBar(page);
   await select(page, armature);
   await openTab(page);
-  await page.getByTestId('anim-layers-add').click();
+  await addLayer(page);
   const [layer] = await chain(page, armature);
-  const settings = page.getByTestId('anim-layers-settings');
-  await settings.getByTestId(`inspector-input-${layer}-weight`).fill('0.4');
+  // The added layer is not auto-selected (the shared panel leaves the selection be); pick it so its
+  // mix bar shows, then set the weight there.
+  await select(page, layer);
+  const amount = page.getByTestId('anim-layer-mix-amount');
+  await amount.fill('0.4');
+  await amount.blur();
   await expect.poll(async () => (await params(page, layer))?.weight).toBe(0.4);
   const channelsBefore = await channelNodes(page);
 
   await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(0.5));
-  // Typing left the field focused; I over a field being typed in types, as it should.
+  // Typing left the field focused; blur so I is a shortcut, not a keystroke in the field.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await settings.getByTestId(`inspector-input-${layer}-weight`).hover();
+  // #1845 — I over the mix bar keys the layer's weight at the playhead.
+  await page.getByTestId('anim-layer-mix-amount').hover();
   await page.keyboard.press('i');
   await expect.poll(() => weightKeys(page, layer)).toEqual([[[0.5, 0.4]]]);
   expect(await channelNodes(page), 'no channel node beside the layer').toBe(channelsBefore);
-  const diamond = settings.getByTestId(`inspector-diamond-${layer}-weight`);
+  const diamond = page
+    .getByTestId('anim-layer-mix')
+    .getByTestId(`inspector-diamond-${layer}-weight`);
   await expect(diamond).toHaveText('◆');
-  await expect(page.getByTestId(`anim-layers-lane-${layer}`)).toHaveAttribute('data-keyed', 'true');
 
   // The diamond keys too, at another frame, on the same curve.
   await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(1));
@@ -135,7 +147,7 @@ test('I over a pose layer’s weight keys it inside the layer, at the playhead (
   // One key is one undo step.
   await page.keyboard.press('Meta+z');
   await expect.poll(() => weightKeys(page, layer)).toEqual([[[0.5, 0.4]]]);
-  await page.getByTestId('anim-layers-pane').screenshot({
+  await page.getByTestId('anim-layer-stack').screenshot({
     path: test.info().outputPath('p1958-weight-keyed.png'),
   });
 });
