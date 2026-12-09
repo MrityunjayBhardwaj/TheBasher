@@ -209,7 +209,7 @@ test('a rotate that turns nothing leaves the own rotation of a half-aimed cube a
       'p1794 half aim',
     );
     // #1811 — the Track-To is a step on the cube's chain; half influence is its blend at 0.5,
-    // set the way the inspector's Influence row sets it.
+    // set the way the stack panel's mix bar sets it.
     const edit = await import('/src/core/dag/chainEdit.ts');
     const dag = w.__basher_dag.getState();
     const ops = edit.setInfluenceOps(dag.state, 'n_box', 'tt', 0.5);

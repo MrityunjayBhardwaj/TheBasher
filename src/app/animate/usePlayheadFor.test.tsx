@@ -130,3 +130,38 @@ describe('#1731 usePlayheadFor', () => {
     expect(valueMovesWithTime(state, 'aimed')).toBe(true);
   });
 });
+
+// #1958 — a pose layer keeps its weight's keys in its own params, so no channel node aims at it. A
+// field showing that weight must still follow the playhead, or it shows the weight of whatever time
+// it last rendered at while the row beside it shows the one playing now.
+describe('#1958 a node keyed in its own params follows the playhead', () => {
+  const layer = (channels: unknown[]): DagState =>
+    applyOp(buildDefaultDagState(), {
+      type: 'addNode',
+      nodeId: 'L',
+      nodeType: 'PoseLayer',
+      params: { name: 'L', channels },
+    } as Op).next;
+  const weightCurve = {
+    component: 'weight',
+    bone: '',
+    keyframes: [
+      { time: 0, value: 0, easing: 'linear' },
+      { time: 2, value: 1, easing: 'linear' },
+    ],
+  };
+
+  it('moves with time once its weight is keyed, and not before', () => {
+    expect(valueMovesWithTime(layer([]), 'L')).toBe(false);
+    expect(valueMovesWithTime(layer([weightCurve]), 'L')).toBe(true);
+  });
+
+  it('a field on it re-renders as the playhead moves', () => {
+    act(() => useDagStore.getState().hydrate(layer([weightCurve])));
+    act(() => root.render(<Probe nodeId="L" />));
+    const before = renders;
+    scrub([0.5, 1]);
+    expect(renders).toBe(before + 2);
+    expect(seen?.seconds).toBe(1);
+  });
+});

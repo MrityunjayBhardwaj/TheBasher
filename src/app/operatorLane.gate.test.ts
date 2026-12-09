@@ -65,6 +65,7 @@ import {
   rowLaneOfType,
 } from './operatorChain';
 import { POSE_LAYER_MODES } from '../nodes/PoseLayer';
+import { LAYER_BLEND_MODES } from '../nodes/Layer';
 import { stripComments } from '../test-utils/sourceScan';
 import { sourceFiles } from '../../tools/gates/sourceFiles';
 import { importsOf } from '../../tools/gates/moduleShape';
@@ -197,10 +198,10 @@ describe('ns-2 step 6 — the lane is derived, in one place, and it is total', (
     expect(importsOf('src/core/dag/socketMembership.ts')).toEqual(['./types']);
   });
 
-  it('THE LANE MAP: all sixteen chain declarers land on a lane, none unreadable', () => {
+  it('THE LANE MAP: all seventeen chain declarers land on a lane, none unreadable', () => {
     // Stated as a literal rather than derived a second way. Two derivations checked against
-    // each other agree when BOTH are wrong; a literal is the row that cannot. EXACTLY fifteen:
-    // the thirteen below plus the two constraint steps (#1894 S0b); nothing else moved.
+    // each other agree when BOTH are wrong; a literal is the row that cannot. The constraint steps
+    // joined at #1894 S0b, the Image Layer at #1879 and the pose layer at #1927.
     expect(laneMap()).toEqual({
       // #393 — the seventh geometry modifier. Its second input is the armature Object, and the
       // lane is still the spine's: an `ObjectData` flows through it like any other.
@@ -227,6 +228,9 @@ describe('ns-2 step 6 — the lane is derived, in one place, and it is total', (
       MaterialOverride: 'SceneObject',
       MaterialOverrideOp: 'ObjectData',
       MirrorModifier: 'ObjectData',
+      // #1927 — a pose layer: spine `pose` → `out`, both `PosedSkeleton`. It stood on this lane
+      // by its main input before it declared a chain; the lane did not move, only the road to it.
+      PoseLayer: 'PosedSkeleton',
       SetMaterialOp: 'ObjectData',
       TrackTo: 'Matrix4',
       Transform: 'SceneObject',
@@ -238,15 +242,12 @@ describe('ns-2 step 6 — the lane is derived, in one place, and it is total', (
     expect(Object.values(laneMap())).not.toContain('NO LANE');
   });
 
-  it('G2: LAYER_LANES covers every lane a stack layer stands on — chain declarers AND the pose mainInput lane (#1894 S0b, #1927 P0)', () => {
+  it('G2: LAYER_LANES covers every lane a chain declarer stands on (#1894 S0b, #1927)', () => {
     // A literal census of the table's own keys. S0a deferred G2 and this row RED-flagged the day
     // the `Matrix4` lane arrives; S0b is that day — TrackTo / FollowPath become chain declarers on
-    // `Matrix4` AND the lane joins the table in the same commit. #1927 P0 adds the `PosedSkeleton`
-    // lane, and here is where the old wording became a lie: a `PoseLayer` is NOT a chain declarer
-    // (it declares `mainInput`, which the registry refuses to pair with `chain`), so the
-    // chain-declarer loop below CANNOT cover its lane and "every lane a chain declarer stands on"
-    // no longer describes the table. The table covers every lane a stack LAYER stands on, by its
-    // chain spine OR its main input — both halves are pinned below so neither can drift silently.
+    // `Matrix4` AND the lane joins the table in the same commit. #1927 P0 added the `PosedSkeleton`
+    // lane while a `PoseLayer` still stood on it by its main input, so this row carried a second
+    // half for it; #1927 made the pose layer a chain declarer, and the one loop below covers it.
     expect(Object.keys(LAYER_LANES).sort()).toEqual([
       'Image',
       'Matrix4',
@@ -254,31 +255,27 @@ describe('ns-2 step 6 — the lane is derived, in one place, and it is total', (
       'PosedSkeleton',
       'SceneObject',
     ]);
-    // HALF ONE — every lane a CHAIN declarer actually stands on has a LAYER_LANES entry. This loop
-    // is blind to the pose lane by construction (`laneMap` skips non-chain nodes), which is exactly
-    // why it is not the whole gate any more.
+    // Every lane a chain declarer actually stands on has a LAYER_LANES entry, and every entry is a
+    // lane one stands on: the table holds no lane nobody uses.
     const lanesStoodOn = [...new Set(Object.values(laneMap()))].sort();
-    for (const lane of lanesStoodOn) {
-      expect(Object.keys(LAYER_LANES)).toContain(lane);
-    }
-    // HALF TWO — the pose lane, which no chain declarer stands on. A `PoseLayer` is a `mainInput`
-    // node, so `operatorLaneOf` reads null for it and only `rowLaneOf` resolves its lane. Pinned
-    // explicitly: the lane a pose row stands on is `PosedSkeleton`, and it HAS a LAYER_LANES entry.
-    // Remove `PosedSkeleton` from the table and this reds, not only the literal above.
-    expect(getNodeType('PoseLayer')?.chain).toBeUndefined();
-    expect(rowLaneOfType('PoseLayer')).toBe('PosedSkeleton');
-    expect(Object.keys(LAYER_LANES)).toContain('PosedSkeleton');
-    // The three ORIGINAL lanes carry operators that don't blend, so each offers no modes and does
+    expect(Object.keys(LAYER_LANES).sort()).toEqual(lanesStoodOn);
+    // The data and scene lanes carry operators that don't blend, so each offers no modes and does
     // not wrap. The constraint `Matrix4` lane wraps — constraint influence lives in small nodes
     // around the step (#1811) — and offers no modes (influence is a scalar, not a mode choice).
     expect(LAYER_LANES.ObjectData).toEqual({ modes: [], wraps: false });
     expect(LAYER_LANES.SceneObject).toEqual({ modes: [], wraps: false });
-    expect(LAYER_LANES.Image).toEqual({ modes: [], wraps: false });
+    // #1894 S3 — the Image lane carries an `own`-mix layer (the Image Layer), so it offers that
+    // layer's blend modes, pinned against the node's own enum as the pose lane's are below.
+    expect(LAYER_LANES.Image).toEqual({
+      modes: ['normal', 'add', 'multiply', 'screen'],
+      wraps: false,
+    });
+    expect(LAYER_LANES.Image?.modes).toEqual([...LAYER_BLEND_MODES]);
     expect(LAYER_LANES.Matrix4).toEqual({ modes: [], wraps: true });
     // The pose lane is the constraint lane's opposite on both axes: it OFFERS modes (an `own`-mix
-    // layer names its mode in its own params) and does NOT wrap (the weight is the layer's own
-    // `weight` param + in-node keyed channel, folded inside `PoseLayer.evaluate`, not small graph
-    // nodes around a step). Its modes are pinned against `POSE_LAYER_MODES` so the lane and the
+    // layer names its mode in its own params, as `PoseLayer`'s `mix: own` says) and does NOT wrap
+    // (the weight is the layer's own `weight` param + in-node keyed channel, folded inside
+    // `PoseLayer.evaluate`, not small graph nodes around a step). Its modes are pinned against `POSE_LAYER_MODES` so the lane and the
     // node's own enum cannot silently disagree.
     expect(LAYER_LANES.PosedSkeleton).toEqual({
       modes: ['override', 'additive', 'ik'],
@@ -287,18 +284,19 @@ describe('ns-2 step 6 — the lane is derived, in one place, and it is total', (
     expect(LAYER_LANES.PosedSkeleton?.modes).toEqual([...POSE_LAYER_MODES]);
   });
 
-  it('#1927 P0 — a pose row resolves to the PosedSkeleton lane by its main input, where the chain road reads null', () => {
+  it('#1927 P0 — a carrier row resolves its lane by its main input, where the chain road reads null', () => {
     // The point of `rowLaneOf`: one function resolves a lane for BOTH shapes of stack row. A chain
-    // declarer still comes through the operator road untouched…
+    // declarer comes through the operator road — the pose layer too, since #1927 —
     expect(rowLaneOfType('TrackTo')).toBe('Matrix4');
     expect(rowLaneOfType('ArrayModifier')).toBe('ObjectData');
-    // …and a `PoseLayer`, which declares `mainInput: 'pose'` and NO chain, gets its lane from the
-    // type its main input carries. The operator road reads null for it — the proof the parallel
-    // road is load-bearing and not a second spelling of the same answer.
-    expect(operatorLaneOf(getNodeType('PoseLayer'))).toBeNull();
-    expect(getNodeType('PoseLayer')?.mainInput).toBe('pose');
-    expect(getNodeType('PoseLayer')?.inputs.pose?.type).toBe('PosedSkeleton');
-    expect(rowLaneOfType('PoseLayer')).toBe('PosedSkeleton');
+    expect(operatorLaneOf(getNodeType('PoseLayer'))).toBe('PosedSkeleton');
+    expect(getNodeType('PoseLayer')?.mainInput).toBeUndefined();
+    // …and a `RetargetClip`, which declares `mainInput: 'source'` and NO chain (a carrier the pose
+    // wire passes through, not a layer), gets its lane from the type its main input carries. The
+    // operator road reads null for it — the proof the parallel road is still load-bearing.
+    expect(operatorLaneOf(getNodeType('RetargetClip'))).toBeNull();
+    expect(getNodeType('RetargetClip')?.chain).toBeUndefined();
+    expect(rowLaneOfType('RetargetClip')).toBe('PosedSkeleton');
   });
 
   it('THE LANE IS NOT THE SECTION: nine on the data lane, seven in the modifier set', () => {

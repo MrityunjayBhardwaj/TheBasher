@@ -1,7 +1,8 @@
 // stackFrameModel — what the frame around the inspector's stacks shows (#1957, design board 14d).
 //
-// The frame is one box: a Modifiers · Constraints · Materials switch with counts, a flow strip in
-// the order the stacks apply (Anim layers → Constraints → Modifiers), and the stack the switch picks,
+// The frame is one box: a Modifiers · Constraints · Materials · Anim Layers switch with counts (the
+// last shown only for a character, #1988), a flow strip in the order the stacks apply (Anim layers →
+// Constraints → Modifiers), and the stack the switch picks,
 // drawn inside it by the section bodies that drew it before (#1959). This file answers, without a
 // browser:
 //   - which object a selection's stacks hang off (the object, or the object a selected row is in);
@@ -25,7 +26,7 @@
 import { getNodeType } from '../core/dag/registry';
 import type { SectionId } from './inspectorSections';
 import type { DagState } from '../core/dag/state';
-import { animLayersView } from '../timeline/animLayersModel';
+import { animLayerSubjectOf, animLayersView } from '../timeline/animLayersModel';
 import { dataSectionCapability, type ObjectDataKind } from './dataSectionCapability';
 import type { Node } from '../core/dag/types';
 import { isMaterialLaneOperator, isModifierNode } from './operatorChain';
@@ -33,15 +34,22 @@ import { resolveStackBase, resolveStackObject } from './operatorStack';
 import { stackObjectOf } from './stackPanelModel';
 import { stackOf } from './stackTree';
 
-export type StackKind = 'modifiers' | 'constraints' | 'materials';
+export type StackKind = 'modifiers' | 'constraints' | 'materials' | 'animLayers';
 
-/** The switch's order, as the board draws it. */
-export const STACK_KINDS: readonly StackKind[] = ['modifiers', 'constraints', 'materials'];
+/** The switch's order, as the board draws it. The pose lane (#1988) is the last tab, shown only
+ *  for a character. */
+export const STACK_KINDS: readonly StackKind[] = [
+  'modifiers',
+  'constraints',
+  'materials',
+  'animLayers',
+];
 
 export const STACK_LABELS: Record<StackKind, string> = {
   modifiers: 'Modifiers',
   constraints: 'Constraints',
   materials: 'Materials',
+  animLayers: 'Anim Layers',
 };
 
 export interface StackSummary {
@@ -78,7 +86,12 @@ function objectOf(state: DagState, selectedId: string): string | null {
     return state.nodes[object]?.type === 'Object' ? object : null;
   }
   const wearer = resolveStackObject(state, selectedId);
-  return wearer && state.nodes[wearer]?.type === 'Object' ? wearer : null;
+  if (wearer && state.nodes[wearer]?.type === 'Object') return wearer;
+  // #1988 — a pose layer (or a Rig) belongs to the character whose pose chain holds it, which the
+  // operator-stack resolver does not know. Fall back to the pose-lane subject resolver, so picking
+  // a layer keeps its character's stack frame — and its Anim Layers tab — up.
+  const character = animLayerSubjectOf(state, selectedId);
+  return character && state.nodes[character]?.type === 'Object' ? character : null;
 }
 
 /**
@@ -159,11 +172,19 @@ export function stackFrameOf(
     });
   }
   const layers = animLayersView(state, object);
+  const animLayers =
+    layers.subject !== null ? { subject: layers.subject, count: layers.rows.length } : null;
+  if (animLayers) {
+    // #1988 — the pose lane is a stack tab too, the last one, shown only for a character. Its rows
+    // are the character's pose layers; the locked base is a member so selecting it keeps the tab
+    // up, but it is not counted (the count is the layers above the base, as the flow strip reads).
+    const members = [...layers.rows.map((r) => r.id), ...(layers.base ? [layers.base.id] : [])];
+    stacks.push({ kind: 'animLayers', count: animLayers.count, members, available: true });
+  }
   return {
     object,
     stacks,
-    animLayers:
-      layers.subject !== null ? { subject: layers.subject, count: layers.rows.length } : null,
+    animLayers,
     member:
       selectedId === object
         ? null
@@ -221,15 +242,18 @@ export function effectiveStack(
 /**
  * The inspector sections that draw each stack (#1959): the frame draws these sections' bodies
  * inside itself, and the inspector stops drawing them as separate cards. The constraints stack is
- * two sections: the stack panel on the object's lane ('stack'), and a selected step's own influence
- * row and settings ('constraint'; its list went to the panel, #1818). The frame draws them in this
- * order and puts its "Pick a row" line under the first one (#1961), so the list comes first and the
- * picked step's settings follow the line.
+ * two sections: the stack panel on the object's lane ('stack', with the selected step's influence in
+ * its mix bar, #1894 S3), and a selected step's own settings ('constraint'; its list went to the
+ * panel, #1818). The frame draws them in this order and puts its "Pick a row" line under the first
+ * one (#1961), so the list comes first and the picked step's settings follow the line.
  */
 export const FRAME_SECTIONS: Record<StackKind, readonly SectionId[]> = {
   modifiers: ['modifier'],
   constraints: ['stack', 'constraint'],
   materials: ['material'],
+  // #1988 — the pose lane is not an inspector section: the frame draws it as the pose StackPanel
+  // plus the selected layer's own extras (solo, bake, bones), so it takes in no SectionId.
+  animLayers: [],
 };
 
 /**

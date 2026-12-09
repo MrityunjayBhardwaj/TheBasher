@@ -38,6 +38,8 @@
 
 import { FRAMES_PER_SECOND } from '../stores/timeStore';
 import type { DagState } from '../../core/dag/state';
+import { getNodeType } from '../../core/dag/registry';
+import type { OwnKeyedParam } from '../../core/dag/types';
 
 export type ParamAnimationState = 'none' | 'animated' | 'on-key';
 
@@ -73,15 +75,31 @@ export function isKeyframeChannelNode(node: { type: string } | undefined): boole
   return !!node && node.type.startsWith('KeyframeChannel');
 }
 
+/**
+ * #1958 — the curve a node keeps for `paramPath` in its OWN params (`NodeDefinition.ownKeys`): a pose
+ * layer's weight. Null for every param whose keys live in a channel node, which is nearly all.
+ */
+export function ownKeysOf(
+  nodes: Readonly<Record<string, { readonly type: string; readonly params?: unknown }>>,
+  nodeId: string,
+  paramPath: string,
+): { readonly decl: OwnKeyedParam; readonly params: unknown } | null {
+  const node = nodes[nodeId];
+  const decl = node ? getNodeType(node.type)?.ownKeys?.[paramPath] : undefined;
+  return decl && node ? { decl, params: node.params } : null;
+}
+
 export function paramAnimationState(
   state: DagState,
   nodeId: string,
   paramPath: string,
   currentFrame: number,
 ): ParamAnimationState {
-  // 1 — find the KeyframeChannel* node whose target/paramPath match.
-  let keyframes: ChannelKeyframe[] | null = null;
-  for (const node of Object.values(state.nodes)) {
+  // 1 — find the KeyframeChannel* node whose target/paramPath match, or the node's own curve when it
+  //     keeps this param's keys itself (#1958).
+  const own = ownKeysOf(state.nodes, nodeId, paramPath);
+  let keyframes: readonly ChannelKeyframe[] | null = own ? own.decl.keysOf(own.params) : null;
+  for (const node of own ? [] : Object.values(state.nodes)) {
     if (!isKeyframeChannelNode(node)) continue;
     const p = (node.params ?? {}) as ChannelParams;
     if (p.target !== nodeId || p.paramPath !== paramPath) continue;

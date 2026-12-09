@@ -6,7 +6,7 @@
 // it as the inspector's Modifier, Constraint, Constraint Stack and Material cards (the inspector
 // hands them in through `renderStack`, and stops drawing those cards for this selection), so a row
 // looks and edits exactly as before and nothing is drawn twice. The switch swaps what the frame
-// draws. Anim layers opens the drawer's Anim Layers tab.
+// draws. The Anim Layers tab (#1988) is drawn the same way, as the pose lane's shared stack panel.
 //
 // Picking a row selects it, as the panels always have; the frame stays up for a selected row and
 // keeps its stack on. A stack this selection cannot draw (a selected data node carries only its
@@ -24,7 +24,6 @@
 
 import { useMemo, type ReactNode } from 'react';
 import { useDagStore } from '../core/dag/store';
-import { openDrawerTab } from './openDrawerTab';
 import { nodeDisplayName } from './sceneTreeWalk';
 import { useSelectionStore } from './stores/selectionStore';
 import { useStackFrameStore } from './stores/stackFrameStore';
@@ -173,14 +172,8 @@ export function StackFrame({
                   type="button"
                   data-testid={`stack-frame-flow-${step.kind}`}
                   data-active={step.kind === shown}
-                  title={
-                    step.kind === 'animLayers'
-                      ? 'Open the Anim Layers tab in the bottom drawer'
-                      : `Show the ${step.label} stack`
-                  }
-                  onClick={() =>
-                    step.kind === 'animLayers' ? openDrawerTab('animLayers') : go(step.kind)
-                  }
+                  title={`Show the ${step.label} stack`}
+                  onClick={() => go(step.kind)}
                   className={`flex min-w-0 flex-1 flex-col items-center rounded-md border px-1.5 py-1 text-[11px] leading-tight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                     step.kind === shown
                       ? 'border-accent bg-bg-2 text-fg'

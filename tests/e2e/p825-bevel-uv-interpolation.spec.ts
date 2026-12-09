@@ -177,7 +177,7 @@ test('#825 — a bevelled mesh carries INTERPOLATED uvs on the object three.js m
   await expect(stack.locator('[data-testid^="modifier-row-"]')).toHaveCount(1);
   const row = stack.locator('[data-testid^="modifier-row-"]').first();
   const modifierId = (await row.getAttribute('data-testid'))!.replace('modifier-row-', '');
-  // #1818 — the row's name selects it; a row's edits show on hover, so its middle can be one.
+  // #1818 — the row's name selects it (its first button: the icon before it is not one).
   await row.getByRole('button').first().click();
   // Assert the controls mounted rather than assuming the click landed — an absent testid and a
   // collapsed row are the same `false`.

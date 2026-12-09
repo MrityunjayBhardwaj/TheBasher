@@ -5,7 +5,8 @@
 // constraint/pose) — each row read == render (the folded value the renderer composes), with a
 // caveat badge on a row whose render road is base-only today (#1928, `rendersBaseOnly`).
 //
-// It writes NOTHING and navigates NOWHERE. A click only calls `onPickRow` with the row's pick;
+// It writes NOTHING and navigates NOWHERE. A click only calls `onPickRow` with the row's pick (or,
+// on a group's header, the lane's pick: open that stack, #1894 S4);
 // the host (the shell's `goToLayerRow`) owns routing — opening the lane's existing inspector
 // section / drawer tab and selecting its node. Display-only lanes (pose, strip in v1) still emit a
 // pick; the host decides what to do. This keeps the panel reusable and the edit paths unmoved:
@@ -80,6 +81,17 @@ function pickOf(group: LaneGroup, row: SurfaceRow, objectId: string): LayerRowPi
   };
 }
 
+/**
+ * The pick a click on a group's header emits: open that lane's stack, no row chosen (#1894 S4).
+ * `rowNodeId: null` asks the host for the lane itself — the object's Modifiers or Constraints stack
+ * in the frame, its Curves, NLA or Anim Layers tab. Drivers are the one lane with no object-level
+ * stack: their stack is drawn on a driver's own inspector, so the header opens the top row's.
+ */
+export function groupPickOf(group: LaneGroup, objectId: string): LayerRowPick {
+  const top = group.lane === 'driver' ? (group.rows[0]?.nodeId ?? null) : null;
+  return { lane: group.lane, objectId, rowNodeId: top, paramPath: null };
+}
+
 export function ObjectLayerSurfacePanel({ nodeId, onPickRow }: ObjectLayerSurfacePanelProps) {
   const state = useDagStore((s) => s.state);
   // The playhead the folded values are read at (read == render), subscribed while the object moves.
@@ -111,9 +123,17 @@ export function ObjectLayerSurfacePanel({ nodeId, onPickRow }: ObjectLayerSurfac
       </p>
       {drawn.map((group) => (
         <section key={group.lane} data-testid={`object-layer-group-${group.lane}`}>
-          <header className="flex items-center justify-between px-2 py-1 text-[10px] uppercase tracking-wide text-fg-dim">
-            <span>{LANE_LABEL[group.lane] ?? group.lane}</span>
-            <span className="tabular-nums">{group.count}</span>
+          <header>
+            <button
+              type="button"
+              data-testid={`object-layer-open-${group.lane}`}
+              title={`Open the ${LANE_LABEL[group.lane] ?? group.lane} stack`}
+              onClick={() => onPickRow(groupPickOf(group, surface.objectId))}
+              className="flex w-full items-center justify-between rounded px-2 py-1 text-[10px] uppercase tracking-wide text-fg-dim hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <span>{LANE_LABEL[group.lane] ?? group.lane}</span>
+              <span className="tabular-nums">{group.count}</span>
+            </button>
           </header>
           <ul className="flex flex-col">
             {group.rows.map((row, i) => (

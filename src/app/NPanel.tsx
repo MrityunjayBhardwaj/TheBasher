@@ -64,7 +64,7 @@ import type {
 } from '../nodes/types';
 import { useDagStore } from '../core/dag/store';
 import { paramWiredFrom } from './wiredParam';
-import { getNodeType } from '../core/dag/registry';
+import { getNodeType, optionLabelOf } from '../core/dag/registry';
 import { nodeRefCandidates, type NodeRefKind } from './nodeRefCandidates';
 import {
   exposeParams,
@@ -89,7 +89,6 @@ import {
   widgetOf,
 } from '../nodes/paramWidget';
 import { OptionsSelect } from './OptionsSelect';
-import type { DagState } from '../core/dag/state';
 import type { NodeRef } from '../core/dag/types';
 import { resolveStackBase } from './operatorStack';
 import { usePlayheadFor } from './animate/usePlayheadFor';
@@ -108,8 +107,7 @@ import {
 } from './animate/dispatchApplyTransform';
 import { applyTransformFromUi } from './animate/applyTransformAction';
 import { ParamDiamond } from './ParamDiamond';
-import { keyParamFromTransient } from './animate/autoKeyCommit';
-import { KEY_ROW_ATTR, ROW_KEY_ATTR, useRowKeyer } from './animate/rowKey';
+import { KEY_ROW_ATTR } from './animate/rowKey';
 import {
   autoKeyCommit,
   commitObjectBonePose,
@@ -164,6 +162,7 @@ import { StackFrame, useStackFrameView } from './StackFrame';
 import { ObjectLayerSurfacePanel } from './ObjectLayerSurfacePanel';
 import { goToLayerRow } from './goToLayerRow';
 import { FRAME_SECTIONS, frameStackOf, type StackKind } from './stackFrameModel';
+import { AnimLayersStack } from './AnimLayersStack';
 import { MotionGenerateCookConnector } from './asset/MotionGenerateCookConnector';
 import { BakePoseConnector } from './animate/BakePoseConnector';
 import { WrapInRigConnector } from './animate/WrapInRigConnector';
@@ -172,7 +171,6 @@ import { CameraLensControls } from './CameraLensControls';
 import { MaterialCard, ModifiersCard } from './DataStackCards';
 import { MaterialLinkControls } from './MaterialLinkControls';
 import { ConstraintStackCard } from './StackPanel';
-import { influenceOf, readChain, setInfluenceOps } from '../core/dag/chainEdit';
 import { DriverStackControls } from './DriverStackControls';
 import { CurvePointRows } from './CurvePointRows';
 import { EXTRAPOLATE_RULES } from '../nodes/keyframeInterp';
@@ -228,6 +226,10 @@ interface OverrideInfo {
   readonly descriptor: OverrideDescriptor;
   readonly marked: boolean;
 }
+
+/** #1988 — the pose-layer params the Anim Layers tab already edits (mix bar: weight + mode; the
+ *  extras: solo; the row's eye: mute), so the inspector does not draw them again as rows below. */
+const POSE_TAB_PARAMS: ReadonlySet<string> = new Set(['weight', 'mode', 'solo', 'mute']);
 
 /**
  * The decorator contract for one node's one param path, or undefined when that node type
@@ -1058,6 +1060,8 @@ function EnumField({
   options: readonly string[];
 }) {
   const dispatch = useDagStore((s) => s.dispatch);
+  // #1927 — a value shown by its declared word (`optionLabels`), stored as it is.
+  const type = useDagStore((s) => s.state.nodes[nodeId]?.type);
   return (
     <label className="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-fg/80">
       <span className="font-mono text-fg/60">{label}</span>
@@ -1075,7 +1079,7 @@ function EnumField({
       >
         {options.map((o) => (
           <option key={o} value={o}>
-            {o}
+            {optionLabelOf(type, paramPath, o)}
           </option>
         ))}
       </select>
@@ -3276,115 +3280,6 @@ function StandingParamRow({
   );
 }
 
-/**
- * #1813 — a constraint's influence: how much of what it does is kept, from 0 to 1, as in Blender. It
- * is one Value node feeding the blend's three Mix nodes (`chainEdit.ts`), and once there is one this
- * is that node's own row, so keys, drivers and the diamond work on it as on any setting. Before that
- * it is a field, which wires the blend on the first change away from 1, and a diamond, which wires
- * it at 1 so there is something to key. A number wired into the factors is that wire's to change.
- */
-/** The object and the chain step an Influence row shown for `nodeId` speaks for. */
-function influenceTarget(
-  state: DagState,
-  nodeId: string,
-  selected: string | null,
-): { objectId: string; stepId: string } | null {
-  const stepNode = state.nodes[nodeId];
-  const objectId =
-    stepNode && getNodeType(stepNode.type)?.worldStep
-      ? (stepNode.params as { target?: string }).target
-      : nodeId;
-  const steps = objectId ? (readChain(state, objectId)?.steps ?? []) : [];
-  const stepId = steps.some((s) => s.id === selected)
-    ? selected
-    : steps.length === 1
-      ? steps[0].id
-      : null;
-  return objectId && stepId ? { objectId, stepId } : null;
-}
-
-function InfluenceRow({ nodeId }: { nodeId: string }) {
-  const state = useDagStore((s) => s.state);
-  const selected = useSelectionStore((s) => s.selectedNodeId);
-  // #1845 — I over the row at influence 1, where no diamond exists yet: wires the blend and keys it.
-  const rowKey = useRowKeyer<HTMLButtonElement>(() => {
-    const live = useDagStore.getState();
-    const step = influenceTarget(live.state, nodeId, useSelectionStore.getState().selectedNodeId);
-    if (!step) return { ok: false, reason: 'This constraint has no influence to key.' };
-    const ops = setInfluenceOps(live.state, step.objectId, step.stepId, 1, true);
-    if (ops?.length) live.dispatchAtomic(ops, 'user', 'set constraint influence');
-    const wired = influenceOf(useDagStore.getState().state, step.objectId, step.stepId);
-    if (wired?.kind !== 'value') return { ok: false, reason: 'This influence cannot be keyed.' };
-    return keyParamFromTransient(wired.nodeId, 'value', 1);
-  });
-  const step = influenceTarget(state, nodeId, selected);
-  if (!step) return null;
-  const { objectId, stepId } = step;
-  const influence = influenceOf(state, objectId, stepId);
-  if (!influence) return null;
-  const set = (value: number, force = false) => {
-    const live = useDagStore.getState().state;
-    const ops = setInfluenceOps(live, objectId, stepId, value, force);
-    if (ops?.length) useDagStore.getState().dispatchAtomic(ops, 'user', 'set constraint influence');
-  };
-  const heading = (
-    <span className="px-3 pt-1 text-[10px] text-fg/60" data-testid="constraint-influence-label">
-      Influence
-    </span>
-  );
-  if (influence.kind === 'value') {
-    const value = (state.nodes[influence.nodeId].params as { value: number }).value;
-    return (
-      <div className="flex flex-col" data-testid="constraint-influence" {...{ [KEY_ROW_ATTR]: '' }}>
-        {heading}
-        <ParamRow nodeId={influence.nodeId} paramPath="value" value={value} />
-      </div>
-    );
-  }
-  if (influence.kind === 'wired') {
-    return (
-      <div className="flex flex-col" data-testid="constraint-influence">
-        {heading}
-        <span className="px-3 pb-1 text-[10px] text-fg/50" data-testid="constraint-influence-wired">
-          {influence.from ? `Driven by ${influence.from.node}` : 'Driven by wires'}
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-center gap-1 px-3 py-1" data-testid="constraint-influence">
-      <span className="text-[10px] text-fg/60">Influence</span>
-      <input
-        type="number"
-        min={0}
-        max={1}
-        step={0.01}
-        defaultValue={1}
-        key={stepId}
-        data-testid="constraint-influence-input"
-        aria-label="Influence"
-        onChange={(e) => {
-          const value = Number(e.currentTarget.value);
-          if (Number.isFinite(value)) set(Math.min(1, Math.max(0, value)));
-        }}
-        className="w-16 rounded border border-border bg-bg-2 px-1 py-0.5 font-mono text-[10px] text-fg"
-      />
-      <button
-        ref={rowKey}
-        type="button"
-        {...{ [ROW_KEY_ATTR]: '' }}
-        data-testid="constraint-influence-key"
-        aria-label="Make influence keyable"
-        title="Make influence keyable"
-        onClick={() => set(1, true)}
-        className="select-none px-0.5 text-[10px] leading-none text-fg/40 hover:text-record"
-      >
-        ◇
-      </button>
-    </div>
-  );
-}
-
 /** #1706 — every param row, plus the pending proposal's `old → new` for it when one changes it.
  *  The row a StandingParamRow wraps is drawn again inside it (`standingApplied`), so the mark is
  *  added on the outer call only. */
@@ -4488,9 +4383,6 @@ const SECTION_CONTROL_RENDERERS: SectionControlRenderers = {
       <MaterialLinkControls nodeId={ctx.paramsNodeId} />
     </StackInset>
   ),
-  // #1818 — the step's place in its object's stack is the Constraints card ('stack'); here is
-  // only what belongs to the step itself. It carries its own px-3, like a param row.
-  constraintStack: (ctx) => <InfluenceRow nodeId={ctx.paramsNodeId} />,
   driverStack: (ctx) => <DriverStackControls nodeId={ctx.paramsNodeId} />,
   curvePoints: (ctx) => <CurvePointRows nodeId={ctx.paramsNodeId} />,
   channelExtend: (ctx) => <ChannelExtendControls nodeId={ctx.paramsNodeId} />,
@@ -5553,6 +5445,10 @@ export function NodeParams({ nodeId }: { nodeId: string }) {
     linkedDataId ? sectionsOf(s.state, linkedDataId) : NO_SECTIONS,
   );
   const framed = (sectionId: SectionId) => frameStackOf(frameView, sectionId) !== null;
+  // #1988 — a selected pose layer is edited in the Anim Layers tab (weight and mode on its mix bar,
+  // solo in the extras, mute as the row's eye), so those four params are not drawn again as rows
+  // below the frame. Its other params — an IK chain, members — still render there.
+  const poseLayerFramed = frameView?.member === 'animLayers';
 
   if (!node) return null;
 
@@ -5568,6 +5464,7 @@ export function NodeParams({ nodeId }: { nodeId: string }) {
   for (const [key, value] of Object.entries((node.params ?? {}) as Record<string, unknown>)) {
     if (isInputBinding(value)) continue; // socket binding, not param
     if (refKeys?.has(key)) continue; // ref params render in the block above
+    if (poseLayerFramed && POSE_TAB_PARAMS.has(key)) continue; // shown in the Anim Layers tab (#1988)
     // A param a custom control renders is never ALSO a row. Asked of the shared table rather
     // than restated here, and asked before grouping because such a key need not route to any
     // section at all — the per-submesh slot index does not, and would otherwise land in the
@@ -5635,11 +5532,21 @@ export function NodeParams({ nodeId }: { nodeId: string }) {
       : [];
   const drawable = [
     ...new Set([...mainFramed, ...linkedFramed].map((id) => frameStackOf(frameView, id)!)),
+    // #1988 — the pose lane is a tab with no inspector section, so it is not reached through the
+    // section map above; it is drawable whenever the selection resolves to a character.
+    ...(frameView?.animLayers ? (['animLayers'] as StackKind[]) : []),
   ];
   // `belowList` (#1961) is the frame's "Pick a row" line. It goes into the FIRST section the frame
   // draws, under that section's list and above the rows that follow it, which are the picked row's
   // settings when a row is picked: the line points at the settings, not at the list.
   const renderStack = (kind: StackKind, belowList: ReactNode) => {
+    // #1988 — the pose lane is not section-driven: draw it as the shared stack panel plus the pose
+    // extras, handed the character the frame resolved.
+    if (kind === 'animLayers') {
+      return frameView?.animLayers ? (
+        <AnimLayersStack subject={frameView.animLayers.subject} belowList={belowList} />
+      ) : null;
+    }
     const mainIds = FRAME_SECTIONS[kind].filter((id) => mainFramed.includes(id));
     const linkedIds = linkedDataId
       ? FRAME_SECTIONS[kind].filter((id) => linkedFramed.includes(id))

@@ -1,8 +1,8 @@
 // rowKey — pressing I over a setting keys that setting (#1845), as Blender's
 // `anim.keyframe_insert_button` does for the button under the mouse.
 //
-// A row that can be keyed says so by carrying one marked control: the diamond, or the Influence
-// row's small one. The rule then needs no edit at any of the rows. Pressing I adds a key and never
+// A row that can be keyed says so by carrying one marked control: the diamond, or the mix bar's
+// small one. The rule then needs no edit at any of the rows. Pressing I adds a key and never
 // removes one: the diamond's own click toggles, which is why this calls the keyer directly and does
 // not click the diamond.
 //

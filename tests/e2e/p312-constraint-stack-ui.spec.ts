@@ -14,7 +14,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './_fixtures';
 import { openInspectorSection } from './_inspectorSections';
-import { clickRowEdit } from './_stackCard';
+import { clickRowEdit, selectRow } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -122,7 +122,7 @@ test('the Constraints panel drives the stack: add / reorder / mute / remove', as
   console.log('[add #2]  rows=2  rendered aim=[0,0,-1] (-Z, the one applied last wins)');
 
   // --- REORDER: move the +X one UP (applied later) → it is applied last → it wins.
-  await stack.getByTestId(`constraint-chain-row-${id1}`).hover();
+  await selectRow(stack.getByTestId(`constraint-chain-row-${id1}`));
   await page.getByTestId(`constraint-chain-up-${id1}`).click();
   await expect.poll(() => aimDir(page)).toEqual([1, 0, 0]);
   console.log('[reorder ▲] rendered aim=[1,0,0]  (+X applied last took the band)');
@@ -138,10 +138,10 @@ test('the Constraints panel drives the stack: add / reorder / mute / remove', as
   console.log('[mute ●→◌] rows=2 (muted row still listed)  rendered aim=[0,0,-1] (fell through)');
 
   // --- REMOVE both.
-  await stack.getByTestId(`constraint-chain-row-${id1}`).hover();
+  await selectRow(stack.getByTestId(`constraint-chain-row-${id1}`));
   await page.getByTestId(`constraint-chain-remove-${id1}`).click();
   await expect(rows).toHaveCount(1);
-  await stack.getByTestId(`constraint-chain-row-${id2}`).hover();
+  await selectRow(stack.getByTestId(`constraint-chain-row-${id2}`));
   await page.getByTestId(`constraint-chain-remove-${id2}`).click();
   await expect(rows).toHaveCount(0);
   console.log('[remove ✕] rows=0');

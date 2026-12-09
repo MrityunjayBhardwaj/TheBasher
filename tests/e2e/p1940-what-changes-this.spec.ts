@@ -5,7 +5,8 @@
 // material. The section stands under Transform (and the stack frame under it), opens collapsed,
 // and lists Constraints above Modifiers above Channels. A modifier row selects the Array and turns
 // the frame to Modifiers; a constraint row turns it to Constraints; the material channel turns it
-// to Materials. No click edits the scene.
+// to Materials. A group's header turns the frame to that lane's stack on the box itself (#1894 S4).
+// No click edits the scene.
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
@@ -150,4 +151,27 @@ test('a row opens the editor it is edited in, and no click edits the scene', asy
   await expect(page.getByTestId('stack-frame')).toHaveAttribute('data-shown', 'materials');
 
   expect(await nodeCount(page), 'a pick only moves the view').toBe(before);
+});
+
+test('a group header opens its stack on the object, with no row chosen (#1894 S4)', async ({
+  page,
+}) => {
+  const { box } = await dressBox(page);
+  await select(page, box);
+  await page.getByTestId('inspector-section-toggle-layers').click();
+  const before = await nodeCount(page);
+
+  await expect(page.getByTestId('object-layer-open-modifier')).toContainText('1');
+  await page.getByTestId('object-layer-open-modifier').click();
+  await expect(page.getByTestId('stack-frame')).toHaveAttribute('data-shown', 'modifiers');
+  expect(await selected(page)).toBe(box);
+
+  await page.getByTestId('object-layer-open-constraint').click();
+  await expect(page.getByTestId('stack-frame')).toHaveAttribute('data-shown', 'constraints');
+  expect(await selected(page)).toBe(box);
+
+  expect(await nodeCount(page), 'a header only moves the view').toBe(before);
+  await page
+    .getByTestId('inspector-section-layers')
+    .screenshot({ path: test.info().outputPath('p1940-headers.png') });
 });

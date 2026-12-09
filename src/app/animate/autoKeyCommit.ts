@@ -23,7 +23,7 @@ import { clockFor } from '../subjectClock';
 import { useDagStore } from '../../core/dag/store';
 import { useTimeStore } from '../stores/timeStore';
 import { dispatchFirstKeyComposite, dispatchMutatorFromUI } from './dispatchMutator';
-import { isKeyframeChannelNode, paramAnimationState } from './paramAnimationState';
+import { isKeyframeChannelNode, ownKeysOf, paramAnimationState } from './paramAnimationState';
 import { useAutoKeyStore } from '../stores/autoKeyStore';
 import { useTransientEditStore } from '../stores/transientEditStore';
 import type { ObjectPoseTarget, PoseComponent } from './poseTargetForBone';
@@ -107,17 +107,54 @@ export function routeAnimatedGrab(selectedId: string, paramPath: string, value: 
 }
 
 /**
- * Find the KeyframeChannel* node that animates (nodeId, paramPath) and
- * return its id plus the exact stored `time` (SECONDS) of any sample on
- * the current frame. Single source of truth = the DAG (same scan as the
- * C1 helper). Returns null when no channel exists.
+ * How a keying mutator addresses a param's curve: a channel node by id, or (#1958) a curve the
+ * node keeps in its own params, in the layer form (`channelAddress.ts`). Spread into the spec.
+ */
+export type ParamCurveAddress =
+  | { readonly channelId: string }
+  | {
+      readonly layer: {
+        readonly layerId: string;
+        readonly bone: string;
+        readonly component: string;
+      };
+    };
+
+/**
+ * #1958 — the address of the curve a node keeps for `paramPath` itself, or null when its keys live
+ * in a channel node. Keying this address creates the curve if it is not there yet.
+ */
+export function ownCurveAddress(
+  nodes: Record<string, { id: string; type: string; params?: unknown }>,
+  nodeId: string,
+  paramPath: string,
+): ParamCurveAddress | null {
+  const own = ownKeysOf(nodes, nodeId, paramPath);
+  return own ? { layer: { layerId: nodeId, ...own.decl.curve } } : null;
+}
+
+/**
+ * Find the curve that animates (nodeId, paramPath) — a KeyframeChannel* node, or the node's own
+ * curve (#1958) — and return its address plus the exact stored `time` (SECONDS) of any sample on
+ * the current frame. Single source of truth = the DAG (same scan as the C1 helper). Returns null
+ * when no curve exists.
  */
 export function resolveChannel(
   nodes: Record<string, { id: string; type: string; params?: unknown }>,
   nodeId: string,
   paramPath: string,
   currentFrame: number,
-): { channelId: string; onKeySeconds: number | null } | null {
+): { address: ParamCurveAddress; onKeySeconds: number | null } | null {
+  const own = ownKeysOf(nodes, nodeId, paramPath);
+  if (own) {
+    const kfs = own.decl.keysOf(own.params);
+    if (kfs === null) return null;
+    const onKey = kfs.find((kf) => Math.round(kf.time * 60) === currentFrame);
+    return {
+      address: { layer: { layerId: nodeId, ...own.decl.curve } },
+      onKeySeconds: onKey ? onKey.time : null,
+    };
+  }
   for (const node of Object.values(nodes)) {
     if (!isKeyframeChannelNode(node)) continue;
     const p = (node.params ?? {}) as {
@@ -128,7 +165,7 @@ export function resolveChannel(
     if (p.target !== nodeId || p.paramPath !== paramPath) continue;
     const kfs = Array.isArray(p.keyframes) ? (p.keyframes as { time: number }[]) : [];
     const onKey = kfs.find((kf) => Math.round(kf.time * 60) === currentFrame);
-    return { channelId: node.id, onKeySeconds: onKey ? onKey.time : null };
+    return { address: { channelId: node.id }, onKeySeconds: onKey ? onKey.time : null };
   }
   return null;
 }
@@ -156,7 +193,16 @@ export function keyParamFromTransient(
   const v = transient ? transient.value : authoredValue;
 
   let result: { ok: true } | { ok: false; reason: string };
-  if (paramAnimationState(dagState, nodeId, paramPath, frame) === 'none') {
+  // #1958 — a curve the node keeps itself is keyed where it lives; the keyframe mutator creates it
+  // on the first key, so there is no first-key composite to build.
+  const own = ownCurveAddress(dagState.nodes, nodeId, paramPath);
+  if (own) {
+    result = dispatchMutatorFromUI(
+      'mutator.timeline.keyframe',
+      { ...own, time: seconds, value: v },
+      `Key ${nodeId}.${paramPath}`,
+    );
+  } else if (paramAnimationState(dagState, nodeId, paramPath, frame) === 'none') {
     result = dispatchFirstKeyComposite({ targetId: nodeId, paramPath, value: v, seconds });
   } else {
     const resolved = resolveChannel(dagState.nodes, nodeId, paramPath, frame);
@@ -165,7 +211,7 @@ export function keyParamFromTransient(
     } else {
       result = dispatchMutatorFromUI(
         'mutator.timeline.keyframe',
-        { channelId: resolved.channelId, time: seconds, value: v },
+        { ...resolved.address, time: seconds, value: v },
         `Key ${nodeId}.${paramPath}`,
       );
     }
@@ -205,7 +251,15 @@ export function autoKeyCommit(nodeId: string, paramPath: string, value: unknown)
   const exists = paramAnimationState(dagState, targetId, paramPath, frame) !== 'none';
 
   let result: { ok: true } | { ok: false; reason: string };
-  if (!exists) {
+  const own = ownCurveAddress(dagState.nodes, targetId, paramPath);
+  if (own) {
+    // #1958 — keyed where the node keeps it, created on the first key, as I and the diamond do.
+    result = dispatchMutatorFromUI(
+      'mutator.timeline.keyframe',
+      { ...own, time: seconds, value },
+      `Auto-Key ${targetId}.${paramPath}`,
+    );
+  } else if (!exists) {
     result = dispatchFirstKeyComposite({ targetId, paramPath, value, seconds });
   } else {
     const resolved = resolveChannel(dagState.nodes, targetId, paramPath, frame);
@@ -214,7 +268,7 @@ export function autoKeyCommit(nodeId: string, paramPath: string, value: unknown)
     } else {
       result = dispatchMutatorFromUI(
         'mutator.timeline.keyframe',
-        { channelId: resolved.channelId, time: seconds, value },
+        { ...resolved.address, time: seconds, value },
         `Auto-Key ${targetId}.${paramPath}`,
       );
     }

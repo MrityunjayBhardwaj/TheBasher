@@ -210,11 +210,16 @@ const narrowedSections = new WeakMap<readonly string[], SectionId[]>();
 /** Default-collapsed convention (§5.8). A section is default-collapsed
  *  iff it is NOT the primary domain of the selected node type.
  *
+ *  One exception: the Constraints card (`stack`) always starts open (#1894 S2, user decision
+ *  2026-12-03). A stack row's edits are on the selected row, and picking a step outside the stack
+ *  frame selects the step, whose card would otherwise start closed and take the toolbar away.
+ *
  *  @param sections  The node type's declared inspectorSections, in order.
  *  @param id        The section being rendered.
  *  @returns true when the section should start collapsed.
  */
 export function isDefaultCollapsed(sections: readonly SectionId[], id: SectionId): boolean {
   if (sections.length === 0) return false;
+  if (id === 'stack') return false;
   return sections[0] !== id;
 }

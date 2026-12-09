@@ -116,12 +116,10 @@ const SECTION_LANE: Readonly<Partial<Record<OperatorSection, SocketTypeName>>> =
  * around the step (#1811, `stackTree.ts`), which is exactly what `wrap` names; it offers no modes
  * because influence is a scalar, not a choice of blend mode.
  *
- * #1927 P0 — the `PosedSkeleton` pose lane. NOT a chain-declarer lane: a `PoseLayer` declares
- * `mainInput: 'pose'` (`PosedSkeleton` in, `PosedSkeleton` out), NOT a `ChainDeclaration` — the
- * registry refuses a node that states both (`assertMainInput`). So this is the first lane a layer
- * stands on by its MAIN INPUT rather than its chain spine, and `rowLaneOf` resolves it the parallel
- * way. It is the OPPOSITE of the constraint lane on both axes, and that is not a coincidence: it
- * `wraps: false` because a pose layer's weight is NOT built into small graph nodes around a step —
+ * #1927 — the `PosedSkeleton` pose lane. A `PoseLayer` declares a chain on its `pose` spine
+ * (`PosedSkeleton` in, `PosedSkeleton` out); at P0 it stood here by its main input instead, before
+ * it declared one. It is the OPPOSITE of the constraint lane on both axes, and that is not a
+ * coincidence: it `wraps: false` because a pose layer's weight is NOT built into small graph nodes around a step —
  * it is the layer's OWN `weight` param overlaid by its in-node keyed `weight` channel, folded
  * inside `PoseLayer.evaluate` (`poseLayerWeightOf`/`weightOf`), so `row.blend` is null and there is
  * nothing to wrap. For the same reason it DOES offer `modes` (`override`/`additive`/`ik`, mirroring
@@ -131,10 +129,49 @@ const SECTION_LANE: Readonly<Partial<Record<OperatorSection, SocketTypeName>>> =
 export const LAYER_LANES: Readonly<Partial<Record<SocketTypeName, LayerLane>>> = {
   ObjectData: { modes: [], wraps: false },
   SceneObject: { modes: [], wraps: false },
-  Image: { modes: [], wraps: false },
+  // #1894 S3 — the Image Layer is the lane's `own`-mix layer: the modes it composites with
+  // (`LAYER_BLEND_MODES` in `nodes/Layer.ts`; registration checks each parses as its `blendMode`).
+  Image: { modes: ['normal', 'add', 'multiply', 'screen'], wraps: false },
   Matrix4: { modes: [], wraps: true },
   PosedSkeleton: { modes: ['override', 'additive', 'ik'], wraps: false },
 };
+
+/**
+ * #1894 S3 (G1) — an `own` mix names params, as a passthrough bypass does, so registration holds
+ * them to the schema: the amount is a number param, the mode a param, and every mode the lane
+ * offers parses as that param. Otherwise the mix bar would offer a mode the layer refuses, or
+ * edit an amount nothing reads — silently, the way a misspelled bypass never bypassed.
+ */
+function assertOwnMix(def: NodeDefinition): void {
+  const mix = def.chain?.mix;
+  if (mix?.kind !== 'own') return;
+  type Field = { safeParse?: (v: unknown) => { success: boolean } } | undefined;
+  const shape = paramFieldsOf(def) as Record<string, Field> | null;
+  const amount = shape?.[mix.amount];
+  if (typeof amount?.safeParse !== 'function' || !amount.safeParse(0.5).success) {
+    throw new Error(
+      `registerNodeType(${def.type}): chain.mix names amount '${mix.amount}', which this node's ` +
+        `paramSchema does not declare as a number. The mix bar would edit a value nothing reads.`,
+    );
+  }
+  const mode = shape?.[mix.mode];
+  const lane = operatorLaneOf(def);
+  const offered = (lane ? LAYER_LANES[lane]?.modes : undefined) ?? [];
+  const refused = offered.filter(
+    (m) => typeof mode?.safeParse !== 'function' || !mode.safeParse(m).success,
+  );
+  if (mode === undefined || offered.length === 0 || refused.length > 0) {
+    throw new Error(
+      `registerNodeType(${def.type}): chain.mix names mode '${mix.mode}', but ` +
+        (mode === undefined
+          ? `this node's paramSchema does not declare it.`
+          : offered.length === 0
+            ? `its lane '${lane}' offers no modes (LAYER_LANES).`
+            : `it refuses the lane's mode(s) ${refused.join(', ')}.`) +
+        ` The mix bar offers the lane's modes, so each must be one the layer takes.`,
+    );
+  }
+}
 
 function assertChainDeclaration(def: NodeDefinition): void {
   const chain = def.chain;
@@ -233,6 +270,8 @@ function assertChainDeclaration(def: NodeDefinition): void {
       );
     }
   }
+
+  assertOwnMix(def);
 
   if (chain.bypass.kind !== 'passthrough') return;
   const param = chain.bypass.param;
@@ -412,6 +451,48 @@ function assertDefinition(def: NodeDefinition): void {
   assertChainDeclaration(def);
   assertMainInput(def);
   assertBodyInputDeclarations(def);
+  assertOwnKeys(def);
+  assertOptionLabels(def);
+}
+
+/**
+ * #1958 — a curve a node keeps for a param must be for a param it has: otherwise the diamond and I
+ * would key a curve under a name nothing reads, and the read would show a value nothing renders.
+ */
+/** #1927 — the word an enum value is shown as (`NodeDefinition.optionLabels`), else the value. */
+export function optionLabelOf(type: string | undefined, param: string, value: string): string {
+  return (type ? getNodeType(type)?.optionLabels?.[param]?.[value] : undefined) ?? value;
+}
+
+/** #1927 — an option label must name a value its param takes, or it labels nothing anyone sees. */
+function assertOptionLabels(def: NodeDefinition): void {
+  type Field = { safeParse?: (v: unknown) => { success: boolean } } | undefined;
+  const shape = paramFieldsOf(def) as Record<string, Field> | null;
+  for (const [param, labels] of Object.entries(def.optionLabels ?? {})) {
+    const field = shape?.[param];
+    const refused = Object.keys(labels).filter(
+      (v) => typeof field?.safeParse !== 'function' || !field.safeParse(v).success,
+    );
+    if (refused.length > 0) {
+      throw new Error(
+        `registerNodeType(${def.type}): optionLabels.${param} labels ${refused.join(', ')}, which ` +
+          `the param does not take. The label would never be shown.`,
+      );
+    }
+  }
+}
+
+function assertOwnKeys(def: NodeDefinition): void {
+  const own = Object.keys(def.ownKeys ?? {});
+  if (own.length === 0) return;
+  const shape = paramFieldsOf(def) as Record<string, unknown> | null;
+  const missing = own.filter((param) => shape?.[param] === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `registerNodeType(${def.type}): ownKeys names ${missing.join(', ')}, which this node's ` +
+        `paramSchema does not declare. A key there would be a curve nothing reads.`,
+    );
+  }
 }
 
 /** #1814 — a main input is ONE socket that is always there, or a stack has nothing to continue. */

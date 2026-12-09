@@ -869,7 +869,8 @@ function promised(before: readonly Tree[], edit: StackEdit, after: DagState): Tr
     }
     case 'move':
       return overRuns(before, (run) => {
-        const from = run.findIndex((r) => r.id === edit.row);
+        // By key: a "same as" row elsewhere shares the node's id but is not the row that moves.
+        const from = run.findIndex((r) => r.key === edit.row);
         if (from < 0) return run;
         const whole = findRunOf(before, edit.row) ?? run;
         const shift = edit.to - whole.findIndex((r) => r.id === edit.row);
@@ -909,6 +910,40 @@ function promised(before: readonly Tree[], edit: StackEdit, after: DagState): Tr
             groups: r.groups.map((g) => (g === chain ? { ...g, rows: [row, ...g.rows] } : g)),
           };
         }),
+      );
+    }
+    case 'duplicate': {
+      // The copy reads what the row reads off its spine, so it holds the same groups, by the same
+      // nodes, and lands on top of the row.
+      const original = findTree(before, edit.row)!;
+      // A constraint step's influence is its own: the copy's chain wires a new factor for it.
+      const own = (t: Tree): Tree => {
+        const id = t.id.replace(edit.row, edit.nodeId);
+        return { ...t, id, key: t.key.replace(edit.row, edit.nodeId) };
+      };
+      const copy: Tree = {
+        ...original,
+        key: edit.nodeId,
+        id: edit.nodeId,
+        groups: original.groups.map((g) =>
+          g.socket === 'factor' ? { ...g, rows: g.rows.map(own) } : g,
+        ),
+      };
+      return landed(before, copy, { above: edit.row });
+    }
+    case 'mix': {
+      // A layer's own mix is params; a wrapped step's first amount off 1 gives it its factor.
+      const row = findTree(before, edit.row)!;
+      const wraps = getNodeType(row.type)?.chain?.mix.kind === 'wrap';
+      const opens = edit.amount !== 1 || edit.keyable === true;
+      if (!wraps || !opens || row.groups.some((g) => g.socket === 'factor')) return [...before];
+      const factor = leaf(`${edit.row}_influence_value`, 'Value');
+      return overRuns(before, (run) =>
+        run.map((r) =>
+          r.id === edit.row
+            ? { ...r, groups: [...r.groups, { socket: 'factor', rows: [factor] }] }
+            : r,
+        ),
       );
     }
     case 'regroup': {
@@ -1019,6 +1054,8 @@ function editsFor(rows: readonly StackRow[], r: () => number, fresh: () => strin
       { kind: 'delete', row: row.key },
       { kind: 'mute', row: row.key },
       { kind: 'makeUnique', row: row.key },
+      { kind: 'duplicate', row: row.key, nodeId: fresh() },
+      { kind: 'mix', row: row.key, amount: [1, 0.25, 0.5][Math.floor(r() * 3)] },
       { kind: 'move', row: row.key, to: Math.floor(r() * 4) },
       { kind: 'regroup', row: row.key, place: place() },
       {
@@ -1104,10 +1141,12 @@ describe('the round trip', () => {
       'reorderRoutes',
       'mute',
       'makeUnique',
+      'duplicate',
+      'mix',
     ]) {
       expect(tally.get(kind)?.accepted, kind).toBeGreaterThan(5);
     }
-    for (const kind of ['add', 'delete', 'move', 'regroup', 'mute', 'makeUnique']) {
+    for (const kind of ['add', 'delete', 'move', 'regroup', 'mute', 'makeUnique', 'mix']) {
       expect(tally.get(kind)?.refused, kind).toBeGreaterThan(5);
     }
   }, 300000);
@@ -1128,4 +1167,90 @@ describe('the round trip', () => {
     }
     expect(accepted).toBeGreaterThan(50);
   }, 300000);
+});
+
+describe('duplicating a row (#1894 S2)', () => {
+  it('puts a copy of the row on top of it, applied right after it, by one undo', () => {
+    const s = apply(EMPTY, [
+      node('value', 'Value', { value: 1 }),
+      node('clamp', 'Clamp', { min: 0.2, max: 0.8 }),
+      node('math', 'Math'),
+      wire('value', 'clamp', 'in'),
+      wire('clamp', 'math', 'a'),
+    ]);
+    const after = commit(s, MATH, { kind: 'duplicate', row: 'clamp', nodeId: 'copy' });
+    expect(after.nodes.math.inputs.a).toEqual(out('copy'));
+    expect(run(after, 'copy')).toEqual(['copy', 'clamp', 'value']);
+    expect(after.nodes.copy.type).toBe('Clamp');
+    expect(after.nodes.copy.params).toEqual({ min: 0.2, max: 0.8 });
+    expect(after.nodes.copy.params).not.toBe(after.nodes.clamp.params); // a copy, not a share
+    store().undo();
+    expect(store().state.nodes.copy).toBeUndefined();
+  });
+
+  it('reads what the row reads off its spine, so a copy shares its inputs, list order kept', () => {
+    registerNodeType({
+      type: 'tmpSide',
+      version: 1,
+      pure: true,
+      cost: 'cheap',
+      paramSchema: z.object({ k: z.number().default(1) }),
+      mainInput: 'in',
+      inputs: {
+        in: { type: 'Number', cardinality: 'single' },
+        by: { type: 'Number', cardinality: 'single' },
+        many: { type: 'Number', cardinality: 'list' },
+      },
+      outputs: { out: { type: 'Number', cardinality: 'single' } },
+      evaluate: () => 0,
+    } as never);
+    const s = apply(EMPTY, [
+      node('value', 'Value', { value: 1 }),
+      node('rig', 'Value', { value: 2 }),
+      node('m1', 'Value', { value: 3 }),
+      node('m2', 'Value', { value: 4 }),
+      node('side', 'tmpSide', { k: 7 }),
+      node('math', 'Math'),
+      wire('value', 'side', 'in'),
+      wire('rig', 'side', 'by'),
+      wire('m1', 'side', 'many'),
+      wire('m2', 'side', 'many'),
+      wire('side', 'math', 'a'),
+    ]);
+    const after = commit(s, MATH, { kind: 'duplicate', row: 'side', nodeId: 'copy' });
+    expect(after.nodes.copy.inputs.in).toEqual(out('side')); // the spine: it reads the row
+    expect(after.nodes.copy.inputs.by).toEqual(out('rig'));
+    expect(after.nodes.copy.inputs.many).toEqual([out('m1'), out('m2')]);
+    expect((after.nodes.copy.params as { k: number }).k).toBe(7);
+    expect(after.nodes.math.inputs.a).toEqual(out('copy'));
+  });
+
+  it('a constraint step copies into its chain, right above it, with its influence', () => {
+    const after = commit(chained(0.5), TRANSFORM, { kind: 'duplicate', row: 'tt', nodeId: 'ttc' });
+    expect(chainRun(after)).toEqual(['tt2', 'ttc', 'tt', 'fp', 'crate_own_world']);
+    const copy = (stackOf(after, TRANSFORM)[0] as StackNodeRow).groups
+      .find((g) => g.socket === 'constraints')!
+      .rows.find((r) => r.nodeId === 'ttc') as StackNodeRow;
+    expect(copy.blend).not.toBeNull();
+    const factor = after.nodes[copy.blend!.factor!.node];
+    expect((factor.params as { value: number }).value).toBe(0.5);
+  });
+
+  it('a step at full influence copies with no blend', () => {
+    const after = commit(chained(), TRANSFORM, { kind: 'duplicate', row: 'fp', nodeId: 'fpc' });
+    expect(chainRun(after)).toEqual(['tt2', 'tt', 'fpc', 'fp', 'crate_own_world']);
+    expect(Object.keys(after.nodes).filter((id) => id.includes('influence'))).toEqual([]);
+  });
+
+  it('refuses the bottom of a chain, an object, and an id already taken', () => {
+    expect(
+      refusal(chained(), TRANSFORM, { kind: 'duplicate', row: 'crate_own_world', nodeId: 'x' }),
+    ).toMatch(/bottom of a constraint chain/);
+    expect(refusal(chained(), TRANSFORM, { kind: 'duplicate', row: 'crate', nodeId: 'x' })).toMatch(
+      /through Duplicate/,
+    );
+    expect(
+      refusal(numberRun(), MATH, { kind: 'duplicate', row: 'remap', nodeId: 'clamp' }),
+    ).toMatch(/already a node/);
+  });
 });

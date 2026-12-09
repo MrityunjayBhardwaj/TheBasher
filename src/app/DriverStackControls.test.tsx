@@ -16,6 +16,7 @@ import type { Op } from '../core/dag/types';
 import { buildDefaultDagState } from '../core/project/default';
 import { registerAllNodes } from '../nodes/registerAll';
 import { DriverStackControls } from './DriverStackControls';
+import { useSelectionStore } from './stores/selectionStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -79,6 +80,8 @@ describe('DriverStackControls — a managing surface reaches the data half (#425
     expect(el('driver-band-material.metalness')).not.toBeNull();
     // The driver has a row AND a remove control — the exact affordance the bug said was missing.
     expect(el('driver-row-d_data')).not.toBeNull();
+    expect(el('driver-mute-d_data')).not.toBeNull(); // the eye is on every row
+    act(() => useSelectionStore.getState().select('d_data')); // the toolbar is the selected row's (#1894 S2)
     expect(el('driver-remove-d_data')).not.toBeNull();
     expect(el('driver-mute-d_data')).not.toBeNull();
   });
@@ -121,14 +124,18 @@ describe('the Drivers card is the one stack panel (#1818)', () => {
     expect(rowIds()).toEqual(['d_hi', 'd_lo']);
     expect(el('driver-row-d_hi')!.textContent).toContain('c_hi');
     // The top row can't go later, the bottom one can't go earlier.
+    act(() => useSelectionStore.getState().select('d_hi'));
     expect((el('driver-up-d_hi') as HTMLButtonElement).disabled).toBe(true);
-    expect((el('driver-down-d_lo') as HTMLButtonElement).disabled).toBe(true);
-    // A driver is bound on its param row: the card offers no add anywhere.
+    // A driver is bound on its param row: the card offers no add, and no copy, anywhere.
     expect(container.querySelector('[data-testid^="driver-add-"]')).toBeNull();
+    expect(container.querySelector('[data-testid^="driver-duplicate-"]')).toBeNull();
+    act(() => useSelectionStore.getState().select('d_lo'));
+    expect((el('driver-down-d_lo') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('▲ on the bottom row writes `order`, not a wire, and the row goes on top', () => {
     show(boxWithTwoDrivers(), BOX_ID);
+    act(() => useSelectionStore.getState().select('d_lo'));
     act(() => (el('driver-up-d_lo') as HTMLButtonElement).click());
     expect(rowIds()).toEqual(['d_lo', 'd_hi']);
     const nodes = useDagStore.getState().state.nodes;

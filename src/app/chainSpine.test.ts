@@ -169,7 +169,7 @@ describe('#396 — the chain spine is declared, not named', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the set of chain nodes is EXACTLY the sixteen operators, across all four lanes', () => {
+  it('the set of chain nodes is EXACTLY the seventeen operators, across all five lanes', () => {
     // An EXACT set, not a floor: this population grows, and the failure mode of a new
     // operator is that it registers without a spine and every stack surface goes blind
     // to it — silently, because a node with no spine simply is not a chain node. Making
@@ -189,6 +189,7 @@ describe('#396 — the chain spine is declared, not named', () => {
       'MaterialOverride', // scene lane
       'MaterialOverrideOp', // data lane — material
       'MirrorModifier', // data lane — geometry
+      'PoseLayer', // pose lane — PosedSkeleton (#1927, carried on `pose`)
       'SetMaterialOp', // data lane — material (already binary today)
       'TrackTo', // constraint lane — Matrix4 (#1894 S0b, carried on `world`)
       'Transform', // scene lane

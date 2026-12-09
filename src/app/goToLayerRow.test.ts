@@ -61,10 +61,11 @@ describe('layerRowRoute', () => {
     });
   });
 
-  it('a pose row opens Anim Layers on the object', () => {
+  it('a pose row opens the Anim Layers stack tab on the character (#1988)', () => {
     expect(layerRowRoute(pick('pose', 'layer1', null))).toMatchObject({
       select: 'obj',
-      drawer: 'animLayers',
+      stack: 'animLayers',
+      drawer: null,
     });
   });
 
@@ -83,5 +84,29 @@ describe('layerRowRoute', () => {
 
   it('a param that only starts like a material word is not a material', () => {
     expect(layerRowRoute(pick('channel', 'ch', 'materialness')).stack).toBeNull();
+  });
+
+  it('a header pick (no row) opens the lane on the object: its stack, or its drawer tab (#1894 S4)', () => {
+    expect(layerRowRoute(pick('modifier', null, null))).toMatchObject({
+      select: 'obj',
+      stack: 'modifiers',
+    });
+    expect(layerRowRoute(pick('constraint', null, null))).toMatchObject({
+      select: 'obj',
+      stack: 'constraints',
+    });
+    expect(layerRowRoute(pick('channel', null, null))).toEqual({
+      select: 'obj',
+      stack: null,
+      drawer: 'curve',
+      activeChannel: null,
+    });
+    expect(layerRowRoute(pick('strip', null, null)).drawer).toBe('nla');
+    // #1988 — pose is a frame stack now, not a drawer tab.
+    expect(layerRowRoute(pick('pose', null, null))).toMatchObject({
+      select: 'obj',
+      stack: 'animLayers',
+      drawer: null,
+    });
   });
 });

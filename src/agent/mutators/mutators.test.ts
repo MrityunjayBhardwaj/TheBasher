@@ -174,7 +174,8 @@ describe('mutator catalog', () => {
     // 39 → 41 at #1557 — `graph.collapseToTemplate` + `graph.addTemplateInstance`.
     // 41 → 42 at #1550 — `setOutput`, the display and render flags.
     // 42 → 43 at #1927 — `pose.setPoseLayerState`, a pose layer's weight / mute / solo.
-    expect(mutators).toHaveLength(43);
+    // 43 → 44 at #1927 — `pose.editPoseLayerStack`, add / delete / move a layer in the stack.
+    expect(mutators).toHaveLength(44);
     const names = mutators.map((m) => m.name).sort();
     expect(names).toEqual([
       'mutator.animate.bakePose',
@@ -195,6 +196,7 @@ describe('mutator catalog', () => {
       'mutator.nla.setStripBlend',
       'mutator.nla.setStripTiming',
       'mutator.nla.setTrackState',
+      'mutator.pose.editPoseLayerStack',
       'mutator.pose.setPoseLayerState',
       'mutator.randomize',
       'mutator.render.addAIPass',
@@ -2350,6 +2352,60 @@ describe('deleteNode mutator', () => {
     expect(findConsumer(s, seeded.dataId)).toEqual({ node: 'box', socket: 'data' });
   });
 
+  it('#1988 deleting a POSE LAYER via the agent splices it out: the pose wire rejoins, gate 3 accepts', () => {
+    // A PoseLayer is a newly-selectable wrapper (#1927/#1988) sitting on the `pose` spine — not
+    // the `target`/data spine the modifier case above covers. It satisfies isTargetWrapperNode the
+    // same way every wrapper does (a declared stack socket + an `out` output), so the ONE shared
+    // delete the agent delegates to must splice it out and rejoin the layer below to the skeleton.
+    // Without the splice the lower layer's `pose` input strands (`undefined`); a rejected plan would
+    // mean the agent can't delete a pose layer at all. Both failure modes red here. The guard
+    // exists because a shape/stack walk can silently stop at a newly-added node species.
+    let s = buildDefaultDagState();
+    const add = (op: Op) => {
+      s = applyOp(s, op).next;
+    };
+    for (const op of skinBindSceneOps('n_scene')) add(op);
+    const layer = (id: string): Op => ({
+      type: 'addNode',
+      nodeId: id,
+      nodeType: 'PoseLayer',
+      params: { members: [{ bone: 'Bone', rotationMode: 'XYZ', rotation: [0, 0, 10] }] },
+    });
+    // The armature's pose stack: sb_skel.pose (the rest pose) → L1 → L2 → sb_arm.pose.
+    add(layer('L1'));
+    add({
+      type: 'connect',
+      from: { node: BIND.skeleton, socket: 'pose' },
+      to: { node: 'L1', socket: 'pose' },
+    });
+    add(layer('L2'));
+    add({
+      type: 'connect',
+      from: { node: 'L1', socket: 'out' },
+      to: { node: 'L2', socket: 'pose' },
+    });
+    add({
+      type: 'connect',
+      from: { node: 'L2', socket: 'out' },
+      to: { node: BIND.armature, socket: 'pose' },
+    });
+    // Delete the MIDDLE layer through the agent mutator.
+    const result = validatePlan(
+      deleteNodeMutator,
+      { targetSelectors: ['L1'] },
+      s,
+      'del pose layer',
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    let after = s;
+    for (const op of result.ops) after = applyOp(after, op).next;
+    expect(after.nodes.L1).toBeUndefined();
+    // The splice: L2 rejoins the skeleton rest pose it read L1's pose from; the armature still reads L2.
+    expect(after.nodes.L2.inputs.pose).toEqual({ node: BIND.skeleton, socket: 'pose' });
+    expect(after.nodes[BIND.armature].inputs.pose).toEqual({ node: 'L2', socket: 'out' });
+  });
+
   // #1560 — the shared delete now crosses from a reference to a wire to a sub-network in one
   // go, and no single edge kind did: the driver is reached from the cube by id-ref, the Solver
   // from the driver by a wire. Without the 'owned' kind gate 3 rejected the mutator's own ops.
@@ -2586,7 +2642,8 @@ describe('agent.listMutators tool', () => {
     // 39 → 41 at #1557 — `graph.collapseToTemplate` + `graph.addTemplateInstance`.
     // 41 → 42 at #1550 — `setOutput`.
     // 42 → 43 at #1927 — `pose.setPoseLayerState`, a pose layer's weight / mute / solo.
-    expect(parsed.mutators).toHaveLength(43);
+    // 43 → 44 at #1927 — `pose.editPoseLayerStack`, add / delete / move a layer in the stack.
+    expect(parsed.mutators).toHaveLength(44);
   });
 });
 
@@ -4356,6 +4413,7 @@ import {
   poseBoneMutator as _poseBoneM,
   setPoseMemberModeMutator as _setPoseMemberModeM,
   setPoseLayerStateMutator as _setPoseLayerStateM,
+  editPoseLayerStackMutator as _editPoseLayerStackM,
   renameBoneMutator as _renameBoneM,
   editSkeletonMutator as _editSkeletonM,
   addIkMutator as _addIkM,
@@ -4790,6 +4848,12 @@ describe('V14 deeper non-redundancy — Op-shape probe (issue #22)', () => {
       mutator: _setPoseLayerStateM as MutatorDefinition<unknown>,
       build: buildSceneForPoseLayer,
       spec: { layerId: 'pl_layer', weight: 0.5 },
+    },
+    // #1927 — a layer added on top of the armature's stack: the tab's + Add Layer plan.
+    'mutator.pose.editPoseLayerStack': {
+      mutator: _editPoseLayerStackM as MutatorDefinition<unknown>,
+      build: buildSceneForBoneRename,
+      spec: { object: 'br_arm', edit: { op: 'add' } },
     },
     'mutator.animate.bakePose': {
       mutator: _bakePoseM as MutatorDefinition<unknown>,

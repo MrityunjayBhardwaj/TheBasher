@@ -579,10 +579,43 @@ export const PoseLayerNode: NodeDefinition<PoseLayerParams, PosedSkeletonValue> 
   pure: true,
   cost: 'cheap',
   paramSchema: PoseLayerParams,
-  mainInput: 'pose',
+  // #1927 — a pose layer is a layer as every other is (#1894 §3.1): it declares a chain on the
+  // `pose` spine, and its weight and blend mode are its own mix, which the mix bar reads.
+  chain: {
+    input: 'pose',
+    // The pose wire carries bones, but no selection domain names them: a layer picks its bones
+    // by name in `members`, so nothing is resolvable against a component selection.
+    scope: { kind: 'unscoped', why: 'no-component-domain' },
+    // DECLARED `none`, as the constraint steps do: the mute is honoured in `evaluate` below, beside
+    // solo, which it is one decision with (a muted layer neither plays nor silences the others).
+    // `muteParamOf` still finds `mute` for the panel's eye (`stackEdit.ts`).
+    bypass: { kind: 'none' },
+    section: 'pose',
+    mix: { kind: 'own', amount: 'weight', mode: 'mode' },
+  },
   inputs: { pose: { type: 'PosedSkeleton', cardinality: 'single', owns: 'stack' } },
   outputs: { out: { type: 'PosedSkeleton', cardinality: 'single' } },
   inspectorSections: ['animate'],
+  // #1927 — `additive` folds as Blender's Combine (add, multiply for scale, quaternion multiply),
+  // so a Blender animator reads it by that name. Stored and spoken to the agent as `additive`.
+  optionLabels: { mode: { additive: 'combine' } },
+  // #1958 — the weight's keys live in `channels` (component `weight`), so the diamond, I and
+  // Auto-Key key it there, and every read shows the weight the fold uses.
+  // Read off the stored params as the other pose readers do, not re-parsed: the diamond asks on
+  // every render, and a base layer holds a curve per bone.
+  ownKeys: {
+    weight: {
+      keysOf: (params) =>
+        poseLayerChannelOf((params as PoseLayerParams).channels ?? [], '', 'weight')?.keyframes ??
+        null,
+      valueAt: (params, seconds) => {
+        const p = params as PoseLayerParams;
+        const w = poseLayerWeightOf({ ...p, channels: p.channels ?? [], weight: p.weight ?? 1 });
+        return Math.max(0, Math.min(1, w(seconds)));
+      },
+      curve: { bone: '', component: 'weight' },
+    },
+  },
   evaluate(params, inputs: ResolvedInputs): PosedSkeletonValue {
     const incoming = inputs.pose as PosedSkeletonValue | undefined;
     if (!incoming) return EMPTY_POSE;

@@ -62,7 +62,7 @@ async function boot(page: Page) {
 const dispatch = (page: Page, op: unknown) =>
   page.evaluate((o) => (window as unknown as BasherWindow).__basher_dag.getState().dispatch(o), op);
 
-/** #1811 — `tt`'s influence on the cube's chain, set the way the inspector's Influence row sets it. */
+/** #1811 — `tt`'s influence on the cube's chain, set the way the stack panel's mix bar sets it. */
 const setInfluence = (page: Page, value: number) =>
   page.evaluate(async (v) => {
     const edit = await import('/src/core/dag/chainEdit.ts');

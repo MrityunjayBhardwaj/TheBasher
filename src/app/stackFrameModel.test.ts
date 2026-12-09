@@ -178,6 +178,24 @@ describe('stackFrameOf', () => {
     if (!plan.ok) throw new Error(plan.reason);
     state = apply(state, plan.ops);
     expect(stackFrameOf(state, armature)?.animLayers).toEqual({ subject: armature, count: 1 });
+
+    // #1988 — the pose lane is also a stack tab, the last one, shown only for a character. Its
+    // count is the layers above the base; the added layer is a member, so selecting it keeps the
+    // Anim Layers tab up.
+    const withTab = stackFrameOf(state, armature)!;
+    const poseTab = withTab.stacks.find((s) => s.kind === 'animLayers');
+    expect(poseTab).toBeDefined();
+    expect(poseTab!.available).toBe(true);
+    expect(poseTab!.count).toBe(1);
+    expect(withTab.stacks[withTab.stacks.length - 1].kind).toBe('animLayers');
+    expect(poseTab!.members).toContain(plan.nodeId);
+    expect(stackFrameOf(state, plan.nodeId)?.member).toBe('animLayers');
+  });
+
+  it('a non-character shows no Anim Layers tab', () => {
+    const { state, box } = boxScene();
+    expect(stackFrameOf(state, box)?.stacks.some((s) => s.kind === 'animLayers')).toBe(false);
+    expect(stackFrameOf(state, box)?.animLayers).toBeNull();
   });
 });
 

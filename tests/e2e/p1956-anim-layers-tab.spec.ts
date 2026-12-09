@@ -1,14 +1,18 @@
-// #1956 — the drawer's Anim Layers tab: the selected character's pose layers as lanes over time.
+// #1988 — Anim Layers as the inspector's fourth stack tab (Modifiers · Constraints · Materials ·
+// Anim Layers), drawn by the same stack panel as the other three.
 //
-// The native skinned bar (Blender's own export) imports as an armature whose pose reads a base layer
-// holding the file's keys. Through the tab alone: two layers are added (the newer on top, applied
-// last), the playhead crosses the lanes and follows the time, a layer's weight is edited in the tab
-// and is the layer's own value, a keyed weight is said in its lane (no curve drawn), Delete takes one
-// out, Bake down folds the other into a new base. With nothing selected, or the cube selected, the
-// tab says why it lists nothing and offers no Add.
+// The native skinned bar imports as an armature whose pose reads a base layer. Selecting the
+// character and opening the tab: the base is locked at the bottom, layers are added on top through
+// the shared panel's "+", a layer's weight is the shared mix bar's own param, order is the panel's
+// ▲ (one undo step), the selected layer's bones / solo / bake sit beneath, and Delete takes a layer
+// out. A non-character has no Anim Layers tab at all. The one time-based part — a keyed weight — is
+// a Graph-editor channel (p1958), not a lane here.
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
+
+// Works inside the inspector, so both side panels start open (#1952).
+test.use({ sidePanels: 'open' });
 
 interface Node {
   type: string;
@@ -51,7 +55,7 @@ async function importBar(page: Page): Promise<{ armature: string; base: string }
 const select = (page: Page, id: string | null) =>
   page.evaluate((x) => (window as unknown as W).__basher_selection.getState().select(x), id);
 
-/** The pose layers on the armature's wire, from the Object down. */
+/** The pose layers on the armature's wire, from the Object down (chain order, top applied last). */
 const chain = (page: Page, armature: string) =>
   page.evaluate((id) => {
     const nodes = (window as unknown as W).__basher_dag.getState().state.nodes;
@@ -67,10 +71,16 @@ const chain = (page: Page, armature: string) =>
 const params = (page: Page, id: string) =>
   page.evaluate((x) => (window as unknown as W).__basher_dag.getState().state.nodes[x]?.params, id);
 
-async function openTab(page: Page) {
-  await page.getByTestId('timeline-drawer-toggle').click();
-  await page.getByTestId('timeline-tab-animLayers').click();
-  await expect(page.getByTestId('anim-layers-pane')).toBeVisible();
+/** Open the inspector's Anim Layers tab (no bottom drawer involved, #1988). */
+async function openAnimLayersTab(page: Page) {
+  await page.getByTestId('stack-frame-tab-animLayers').click();
+  await expect(page.getByTestId('anim-layer-stack')).toBeVisible();
+}
+
+/** Add a pose layer through the shared panel's "+" — the same menu every stack tab uses. */
+async function addLayer(page: Page) {
+  await page.getByTestId('anim-layer-add-first').click();
+  await page.getByTestId('anim-layer-offer-PoseLayer').click();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -79,23 +89,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId('layout')).toBeVisible({ timeout: 60_000 });
 });
 
-test('Anim Layers sits between NLA and Curves', async ({ page }) => {
-  await page.getByTestId('timeline-drawer-toggle').click();
-  const labels = await page.getByTestId('timeline-tab-strip').getByRole('tab').allTextContents();
-  expect(labels.indexOf('Anim Layers')).toBe(labels.indexOf('NLA') + 1);
-  expect(labels.indexOf('Curves')).toBe(labels.indexOf('Anim Layers') + 1);
-});
-
-test('with nothing selected, or an object that is no character, it says so and offers no Add', async ({
-  page,
-}) => {
-  await select(page, null);
-  await openTab(page);
-  await expect(page.getByTestId('anim-layers-empty')).toHaveAttribute(
-    'data-reason',
-    'nothing-selected',
-  );
-  await expect(page.getByTestId('anim-layers-add')).toHaveCount(0);
+test('a non-character has no Anim Layers tab', async ({ page }) => {
+  // The default scene's object is a box, no character: the switch offers no Anim Layers tab.
   const cube = await page.evaluate(
     () =>
       Object.entries((window as unknown as W).__basher_dag.getState().state.nodes).find(
@@ -103,190 +98,87 @@ test('with nothing selected, or an object that is no character, it says so and o
       )![0],
   );
   await select(page, cube);
-  await expect(page.getByTestId('anim-layers-empty')).toHaveAttribute(
-    'data-reason',
-    'not-a-character',
-  );
-  await expect(page.getByTestId('anim-layers-empty')).toContainText('has no pose layers');
-  await expect(page.getByTestId('anim-layers-add')).toHaveCount(0);
+  await expect(page.getByTestId('stack-frame-tab-animLayers')).toHaveCount(0);
 });
 
-test('a character’s layers: added on top, the playhead crosses them, edits are the layer’s own', async ({
+test('a character’s pose stack in the tab: add, weight, reorder, bones, solo, bake, delete (#1988)', async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const { armature, base } = await importBar(page);
   await select(page, armature);
-  await openTab(page);
+  await openAnimLayersTab(page);
 
-  // A fresh import: no rows above the locked base.
-  await expect(page.getByTestId('anim-layers-base')).toContainText('Base');
-  await expect(page.getByTestId('anim-layers-base')).toContainText('locked');
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(0);
+  // The locked base sits at the bottom; nothing above it on a fresh import.
+  await expect(page.getByTestId('anim-layer-base')).toContainText('locked');
+  await expect(page.locator('[data-testid^="anim-layer-row-"]')).toHaveCount(0);
 
-  // Two layers through + Add Layer: the newer is on top, which is the one the Object reads first.
-  await page.getByTestId('anim-layers-add').click();
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(1);
-  await page.getByTestId('anim-layers-add').click();
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(2);
+  // Two layers through the shared panel's "+": the newer is on top (applied last).
+  await addLayer(page);
+  await expect(page.locator('[data-testid^="anim-layer-row-"]')).toHaveCount(1);
+  await addLayer(page);
+  await expect(page.locator('[data-testid^="anim-layer-row-"]')).toHaveCount(2);
   const wire = await chain(page, armature);
   expect(wire).toHaveLength(3);
   expect(wire[2]).toBe(base);
-  const shown = await page
-    .locator('[data-testid^="anim-layers-row-"]')
-    .evaluateAll((els) =>
-      els.map((e) => e.getAttribute('data-testid')!.slice('anim-layers-row-'.length)),
-    );
-  expect(shown).toEqual([wire[0], wire[1]]);
   const [top, lower] = wire;
-  // The layer just added is the picked one.
-  await expect(page.getByTestId(`anim-layers-row-${top}`)).toHaveAttribute('data-selected', 'true');
 
-  // The playhead crosses the lanes and follows the time.
-  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(0));
-  const t0 = Number(await page.getByTestId('anim-layers-playhead').getAttribute('data-t'));
-  await page.evaluate(() => (window as unknown as W).__basher_time.getState().setTime(2));
-  await expect(page.getByTestId('anim-layers-playhead')).not.toHaveAttribute(
-    'data-t',
-    t0.toFixed(4),
-  );
-  const t2 = Number(await page.getByTestId('anim-layers-playhead').getAttribute('data-t'));
-  expect(t2).toBeGreaterThan(t0);
-  const lane = await page.getByTestId(`anim-layers-lane-${top}`).boundingBox();
-  const head = await page.getByTestId('anim-layers-playhead').boundingBox();
-  expect(head!.y).toBeLessThanOrEqual(lane!.y);
-  expect(head!.y + head!.height).toBeGreaterThanOrEqual(lane!.y + lane!.height);
-
-  // Pick the lower layer and edit its weight in the tab: it is the layer's own param.
-  await page.getByTestId(`anim-layers-row-${lower}`).getByRole('button').click();
-  await expect(page.getByTestId(`anim-layers-row-${lower}`)).toHaveAttribute(
-    'data-selected',
-    'true',
-  );
-  const weight = page
-    .getByTestId('anim-layers-settings')
-    .getByTestId(`inspector-input-${lower}-weight`);
-  await weight.fill('0.4');
+  // Weight is the shared mix bar's own param: set it on the lower layer.
+  await select(page, lower);
+  const amount = page.getByTestId('anim-layer-mix-amount');
+  await amount.fill('0.4');
+  await amount.blur();
   await expect.poll(async () => (await params(page, lower))?.weight).toBe(0.4);
-  await expect(page.getByTestId(`anim-layers-row-${lower}`)).toContainText('0.40');
-  await expect(page.getByTestId(`anim-layers-lane-${lower}`)).toHaveAttribute(
-    'data-keyed',
-    'false',
+
+  // Order is the panel's ▲ (applied later = toward the top), and one move is one undo step.
+  await select(page, lower);
+  await page.locator('[data-testid^="anim-layer-up-"]').click();
+  await expect.poll(() => chain(page, armature)).toEqual([lower, top, base]);
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => chain(page, armature)).toEqual([top, lower, base]);
+
+  // The selected layer's bones sit beneath: a static euler reads Y 18°, with position left alone.
+  await page.evaluate(
+    ({ id }) => {
+      (window as unknown as W).__basher_dag.getState().dispatchAtomic(
+        [
+          {
+            type: 'setParam',
+            nodeId: id,
+            paramPath: 'members',
+            value: [{ bone: 'Spine', rotationMode: 'XYZ', rotation: [0, 18, 0] }],
+          },
+        ],
+        'user',
+        'pose a bone (spec)',
+      );
+    },
+    { id: lower },
   );
+  await select(page, lower);
+  await expect(page.getByTestId('anim-layer-bone-Spine-rotation')).toContainText('Y 18°');
+  await expect(page.getByTestId('anim-layer-bone-Spine-position')).toContainText('—');
 
-  // A layer added while another is picked becomes the picked one; Delete then takes it out again.
-  await page.getByTestId('anim-layers-add').click();
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(3);
-  const newest = (await chain(page, armature))[0];
-  await expect(page.getByTestId(`anim-layers-row-${newest}`)).toHaveAttribute(
-    'data-selected',
-    'true',
-  );
-  await page.getByTestId('anim-layers-delete').click();
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(2);
-  expect(await chain(page, armature)).toEqual([top, lower, base]);
+  // Solo is a pose-only control in the selected layer's extras.
+  await page.getByTestId('anim-layer-solo').click();
+  await expect.poll(async () => (await params(page, lower))?.solo).toBe(true);
 
-  // A layer whose weight is keyed says so in its lane, and draws no curve it does not have. The keys
-  // are written as the layer holds them (a `weight` channel inside it): keying the weight from its
-  // row does nothing yet (#1958), so this spec does not press I.
-  await page.evaluate((id) => {
-    const dag = (window as unknown as W).__basher_dag.getState();
-    dag.dispatchAtomic(
-      [
-        {
-          type: 'setParam',
-          nodeId: id,
-          paramPath: 'channels',
-          value: [
-            {
-              bone: '',
-              component: 'weight',
-              keyframes: [
-                { time: 0, value: 0 },
-                { time: 1, value: 1 },
-              ],
-            },
-          ],
-        },
-      ],
-      'user',
-      'key layer weight (spec)',
-    );
-  }, lower);
-  await expect(page.getByTestId(`anim-layers-lane-${lower}`)).toHaveAttribute('data-keyed', 'true');
-  await expect(page.getByTestId(`anim-layers-lane-${lower}`)).toContainText('2 keys');
-  await expect(page.getByTestId('anim-layers').locator('svg polyline')).toHaveCount(0);
-
-  // Delete takes the top layer out and joins the wire back up.
-  await page.getByTestId(`anim-layers-row-${top}`).getByRole('button').click();
-  await page.getByTestId('anim-layers-delete').click();
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(1);
-  expect(await chain(page, armature)).toEqual([lower, base]);
-
-  // The base is locked: picking it leaves nothing to delete or bake.
-  await page.getByTestId('anim-layers-base').getByRole('button').click();
-  await expect(page.getByTestId('anim-layers-delete')).toBeDisabled();
-  await expect(page.getByTestId('anim-layers-bake')).toBeDisabled();
-
-  // Bake down at the remaining layer: it and the base are folded into a new base and muted.
-  await page.getByTestId(`anim-layers-row-${lower}`).getByRole('button').click();
-  await page.getByTestId('anim-layers-bake').click();
-  await expect.poll(async () => (await params(page, lower))?.mute).toBe(true);
-  expect((await params(page, base))?.mute).toBe(true);
-  await expect(page.getByTestId('anim-layers-notice')).toHaveCount(0);
-
-  // The filter narrows the rows by name.
-  await page.getByTestId('anim-layers-filter').fill('zzz-no-such-layer');
-  await expect(page.locator('[data-testid^="anim-layers-row-"]')).toHaveCount(0);
-  await expect(page.getByTestId('anim-layers-base')).toBeVisible();
-});
-
-// #1927 — Mute and Solo in the footer speak the agent's layer-state verb, so the tab and the agent
-// change a layer's state by one road. The locked base has no such state to flip here.
-test('Mute and Solo flip the picked layer’s own state, and the base offers neither', async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
-  const { armature, base } = await importBar(page);
-  await select(page, armature);
-  await openTab(page);
-
-  // Only the base: nothing above it to mute or solo.
-  await expect(page.getByTestId('anim-layers-mute')).toBeDisabled();
-  await expect(page.getByTestId('anim-layers-solo')).toBeDisabled();
-
-  await page.getByTestId('anim-layers-add').click();
-  const [layer] = await chain(page, armature);
-  expect(layer).not.toBe(base);
-  const row = page.getByTestId(`anim-layers-row-${layer}`);
-  await expect(row).toHaveAttribute('data-selected', 'true');
-
-  const mute = page.getByTestId('anim-layers-mute');
-  await expect(mute).toBeEnabled();
-  await expect(mute).toHaveText('Mute');
-  await mute.click();
-  await expect.poll(async () => (await params(page, layer))?.mute).toBe(true);
-  await expect(page.getByTestId(`anim-layers-muted-${layer}`)).toBeVisible();
-  await expect(mute).toHaveText('Unmute');
-  await expect(mute).toHaveAttribute('aria-pressed', 'true');
-
-  const solo = page.getByTestId('anim-layers-solo');
-  await solo.click();
-  await expect.poll(async () => (await params(page, layer))?.solo).toBe(true);
-  await expect(page.getByTestId(`anim-layers-solo-${layer}`)).toBeVisible();
-  // One field per click: the mute is left as it was.
-  expect((await params(page, layer))?.mute).toBe(true);
-
-  await mute.click();
-  await expect.poll(async () => (await params(page, layer))?.mute).toBe(false);
-  await expect(page.getByTestId(`anim-layers-muted-${layer}`)).toHaveCount(0);
-  await expect(page.getByTestId('anim-layers-notice')).toHaveCount(0);
-  await page.getByTestId('anim-layers').screenshot({
-    path: test.info().outputPath('p1956-anim-layers-solo.png'),
+  await page.getByTestId('anim-layer-stack').screenshot({
+    path: test.info().outputPath('p1956-anim-layers-tab.png'),
   });
 
-  // The base, picked: both are off again.
-  await page.getByTestId('anim-layers-base').getByRole('button').click();
-  await expect(page.getByTestId('anim-layers-mute')).toBeDisabled();
-  await expect(page.getByTestId('anim-layers-solo')).toBeDisabled();
+  // Delete the top layer through the selected row's toolbar ✕ (scoped to the toolbar: the lane also
+  // draws a "same as" reference row with its own ✕), and the wire joins back up.
+  await select(page, top);
+  await page
+    .locator('[data-testid^="anim-layer-toolbar-"] [data-testid^="anim-layer-remove-"]')
+    .click();
+  await expect(page.locator('[data-testid^="anim-layer-row-"]')).toHaveCount(1);
+  expect(await chain(page, armature)).toEqual([lower, base]);
+
+  // Bake down folds the remaining layer and the base into a new base; both are muted, not removed.
+  await select(page, lower);
+  await page.getByTestId('anim-layer-bake').click();
+  await expect.poll(async () => (await params(page, lower))?.mute).toBe(true);
+  expect((await params(page, base))?.mute).toBe(true);
 });

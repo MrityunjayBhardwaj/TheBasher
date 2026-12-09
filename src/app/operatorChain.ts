@@ -70,9 +70,10 @@ export function operatorLane(node: Node | undefined): SocketTypeName | null {
  * The LANE a STACK ROW stands on — the socket type flowing through it — for BOTH shapes of row,
  * NOT just operators (#1927 P0). `operatorLane` above answers only a chain declarer and reads
  * `null` for everything else; but a stack renders two shapes of row flat, and the second one is a
- * `mainInput` node that is not an operator. A `PoseLayer` is exactly that: it declares
- * `mainInput: 'pose'` carrying `PosedSkeleton`, never a `ChainDeclaration` — the registry REFUSES a
- * node that states both (`assertMainInput`). So its lane cannot come from the chain spine; it comes
+ * `mainInput` node that is not an operator. A `RetargetClip` is exactly that: it declares
+ * `mainInput: 'source'` carrying `PosedSkeleton`, never a `ChainDeclaration` — the registry REFUSES a
+ * node that states both (`assertMainInput`). (A `PoseLayer` was the first such row until #1927 gave
+ * it a chain.) So its lane cannot come from the chain spine; it comes
  * from the type its MAIN INPUT carries, resolved here the parallel way so that a chain declarer AND
  * a mainInput node each get a lane from one function.
  *

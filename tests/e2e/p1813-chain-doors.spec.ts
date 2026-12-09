@@ -1,4 +1,5 @@
-// #1813 — the doors in the running app. The Influence row takes a number and a key through the panel
+// #1813 — the doors in the running app. The influence (the stack panel's mix bar since #1894 S3)
+// takes a number and a key through the panel
 // and the object moves; under an uneven parent the viewport draws what the chain says, not what a
 // position, a rotation and a scale could hold.
 
@@ -58,7 +59,7 @@ const expectAt = async (page: Page, id: string, want: V3) =>
     )
     .toBeLessThan(0.01);
 
-test('the Influence row: a number blends the object, and the same number takes a key', async ({
+test('the influence: a number blends the object, and the same number takes a key', async ({
   page,
 }) => {
   await boot(page);
@@ -105,13 +106,13 @@ test('the Influence row: a number blends the object, and the same number takes a
   });
   await expectAt(page, 'n_box', [-4, 10, 0]);
 
-  const input = page.getByTestId('constraint-influence-input');
+  const input = page.getByTestId('constraint-chain-mix-amount');
   await input.scrollIntoViewIfNeeded();
   await input.fill('0.5');
   await expectAt(page, 'n_box', [-2, 7, 0]);
 
-  // It is now the Value node's own row, and a key on that number moves the object over time.
-  await expect(input).toHaveCount(0);
+  // It is now the Value node's number, with its diamond, and a key on it moves the object over time.
+  await expect(page.getByTestId('inspector-diamond-e_f_influence_value-value')).toBeVisible();
   const valueId = await page.evaluate(() => {
     const nodes = (window as unknown as W).__basher_dag.getState().state.nodes;
     return Object.keys(nodes).find((id) => id === 'e_f_influence_value')!;
@@ -142,7 +143,7 @@ test('the Influence row: a number blends the object, and the same number takes a
   await expectAt(page, 'n_box', [-2, 7, 0]);
 });
 
-test('the Influence row: its diamond keys the blend from influence 1, and the object follows', async ({
+test('the influence: its diamond keys the blend from influence 1, and the object follows', async ({
   page,
 }) => {
   await boot(page);
@@ -197,7 +198,7 @@ test('the Influence row: its diamond keys the blend from influence 1, and the ob
     });
 
   // At influence 1 the blend is not wired yet: the small diamond wires it, and nothing moves.
-  await page.getByTestId('constraint-influence-key').click();
+  await page.getByTestId('constraint-chain-mix-key').click();
   const diamond = page.getByTestId('inspector-diamond-e_f_influence_value-value');
   await expect(diamond).toBeVisible();
   await expectAt(page, 'n_box', [-4, 10, 0]);
@@ -206,7 +207,7 @@ test('the Influence row: its diamond keys the blend from influence 1, and the ob
   await expect.poll(keys).toEqual([[1, 1]]);
 
   await setTime(0);
-  const field = page.getByTestId('constraint-influence').locator('input[type="number"]').first();
+  const field = page.getByTestId('constraint-chain-mix-amount');
   await field.fill('0');
   await field.blur();
   await diamond.click();

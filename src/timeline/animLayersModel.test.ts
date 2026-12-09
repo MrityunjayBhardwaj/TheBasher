@@ -19,10 +19,19 @@ import {
   animLayersView,
   bakeDownArgs,
   deleteLayerPlan,
-  filterLayerRows,
+  layerBoneRows,
+  layerBonesMove,
   layerToggleArgs,
+  moveLayerPlan,
   type AnimLayerRow,
+  type LayerBonesView,
 } from './animLayersModel';
+import {
+  memberEulerDegreesAt,
+  memberRotationSampler,
+  playedChannels,
+  PoseLayerParams,
+} from '../nodes/PoseLayer';
 import { getMutator, registerAllMutators } from '../agent/mutators';
 
 beforeEach(() => {
@@ -234,22 +243,6 @@ describe('the footer edits', () => {
   });
 });
 
-describe('filterLayerRows', () => {
-  it('keeps rows whose name holds the text, case ignored; empty text keeps all', async () => {
-    const { state: s0, armature } = await bar();
-    const a = added(s0, armature);
-    const b = added(a.state, armature);
-    const named = apply(b.state, [
-      { type: 'setParam', nodeId: a.id, paramPath: 'name', value: 'Head turn' },
-      { type: 'setParam', nodeId: b.id, paramPath: 'name', value: 'Foot tweak' },
-    ] as Op[]);
-    const rows = animLayersView(named, armature).rows;
-    expect(filterLayerRows(rows, '').map((r) => r.id)).toEqual([b.id, a.id]);
-    expect(filterLayerRows(rows, 'HEAD').map((r) => r.id)).toEqual([a.id]);
-    expect(filterLayerRows(rows, '  ').map((r) => r.id)).toEqual([b.id, a.id]);
-  });
-});
-
 describe('layerToggleArgs (#1927 — the footer speaks the agent’s layer-state verb)', () => {
   const row = (over: Partial<AnimLayerRow>): AnimLayerRow => ({
     id: 'L1',
@@ -286,5 +279,233 @@ describe('layerToggleArgs (#1927 — the footer speaks the agent’s layer-state
     expect(m!.build(parsed.data as never, {} as never, {} as never)).toEqual([
       { type: 'setParam', nodeId: 'L1', paramPath: 'solo', value: true },
     ]);
+  });
+});
+
+// #1927 — order is edited in the tab, as Blender's NLA editor orders its own tracks (Track → Move):
+// up / down one place, to the top / bottom, never under the locked base.
+describe('moveLayerPlan — the tab reorders layers', () => {
+  async function three() {
+    const { state: s0, armature, base } = await bar();
+    const a = added(s0, armature);
+    const b = added(a.state, armature);
+    const c = added(b.state, armature);
+    // Top applied last: c (newest) on top, then b, then a, then the base.
+    expect(poseLayerChain(c.state.nodes as never, armature).layers).toEqual([
+      c.id,
+      b.id,
+      a.id,
+      base,
+    ]);
+    return { state: c.state, armature, base, a: a.id, b: b.id, c: c.id };
+  }
+  const moved = (
+    state: DagState,
+    armature: string,
+    id: string,
+    where: 'up' | 'down' | 'top' | 'bottom',
+  ) => {
+    const plan = moveLayerPlan(state, armature, id, where);
+    if (!plan.ok) throw new Error(plan.reason);
+    return apply(state, plan.ops);
+  };
+  const order = (state: DagState, armature: string) =>
+    poseLayerChain(state.nodes as never, armature).layers;
+
+  it('up and down move one place; top and bottom go to the ends above the base', async () => {
+    const { state, armature, base, a, b, c } = await three();
+    expect(order(moved(state, armature, a, 'up'), armature)).toEqual([c, a, b, base]);
+    expect(order(moved(state, armature, c, 'down'), armature)).toEqual([b, c, a, base]);
+    expect(order(moved(state, armature, a, 'top'), armature)).toEqual([a, c, b, base]);
+    expect(order(moved(state, armature, c, 'bottom'), armature)).toEqual([b, a, c, base]);
+  });
+
+  it('refuses past either end, the base itself, and a node that is no layer here, saying why', async () => {
+    const { state, armature, base, a, c } = await three();
+    expect(moveLayerPlan(state, armature, c, 'up')).toMatchObject({ ok: false, reason: /on top/ });
+    expect(moveLayerPlan(state, armature, c, 'top')).toMatchObject({ ok: false });
+    // The lowest layer stays above the base: a layer under it would be what the base overrides.
+    expect(moveLayerPlan(state, armature, a, 'down')).toMatchObject({
+      ok: false,
+      reason: /lowest layer above the base/,
+    });
+    expect(moveLayerPlan(state, armature, a, 'bottom')).toMatchObject({ ok: false });
+    expect(moveLayerPlan(state, armature, base, 'up')).toMatchObject({ ok: false });
+    expect(moveLayerPlan(state, armature, 'nope', 'up')).toMatchObject({ ok: false });
+  });
+});
+
+// #1927 — the selected layer's bones, with what it gives each part at the playhead (design board
+// 14d). Each value is the one the layer plays: read by its own readers, a muted curve not played.
+describe('layerBoneRows — the bones a layer holds and their values at the playhead', () => {
+  const layer = (raw: Record<string, unknown>) => PoseLayerParams.parse(raw);
+  const rowsOf = (view: LayerBonesView) => {
+    if (view.kind !== 'members') throw new Error(`expected members, got ${view.kind}`);
+    return view.rows;
+  };
+
+  it('a static value shows as authored; a part the layer leaves alone shows —', () => {
+    const params = layer({
+      members: [{ bone: 'Head', rotationMode: 'XYZ', rotation: [0, 18, 0] }],
+    });
+    const [head] = rowsOf(layerBoneRows(params, 3));
+    expect(head.bone).toBe('Head');
+    expect(head.rotation).toMatchObject({ text: 'Y 18°', set: true, keyed: false });
+    expect(head.position).toMatchObject({ text: '—', set: false, keyed: false });
+    expect(head.scale).toMatchObject({ text: '—', set: false, keyed: false });
+  });
+
+  it('a keyed value is the curve’s at the playhead, eased as the layer plays it (not a straight line)', () => {
+    const params = layer({
+      members: [{ bone: 'Neck', rotationMode: 'XYZ', rotation: [0, 99, 0], position: [0, 1, 0] }],
+      channels: [
+        {
+          bone: 'Neck',
+          component: 'rotation',
+          keyframes: [
+            { time: 0, value: [0, 0, 0], easing: 'cubic' },
+            { time: 1, value: [0, 100, 0], easing: 'cubic' },
+          ],
+        },
+        {
+          bone: 'Neck',
+          component: 'scale',
+          keyframes: [
+            { time: 0, value: [1, 1, 1], easing: 'linear' },
+            { time: 2, value: [2, 2, 2], easing: 'linear' },
+          ],
+        },
+      ],
+    });
+    const [neck] = rowsOf(layerBoneRows(params, 0.25));
+    // Smoothstep a quarter of the way: 15.625°, where a straight line would read 25° and the static
+    // value (shadowed by the curve) 99°.
+    expect(memberEulerDegreesAt(params.members[0], params.channels, 0.25)![1]).toBeCloseTo(
+      15.625,
+      6,
+    );
+    expect(neck.rotation).toMatchObject({ text: 'Y 15.6°', set: true, keyed: true });
+    expect(neck.scale).toMatchObject({ text: '×1.13', set: true, keyed: true });
+    expect(neck.position).toMatchObject({ text: 'Y 1.00', set: true, keyed: false });
+    // It follows the playhead.
+    expect(rowsOf(layerBoneRows(params, 1))[0].rotation.text).toBe('Y 100°');
+  });
+
+  it('a muted curve plays nothing: the member’s static value shows, else —', () => {
+    const params = layer({
+      members: [
+        { bone: 'Spine', rotationMode: 'ZXY', rotation: [5, 0, -12.5] },
+        { bone: 'Hips', rotationMode: 'XYZ' },
+      ],
+      channels: [
+        {
+          bone: 'Spine',
+          component: 'rotation',
+          mute: true,
+          keyframes: [{ time: 0, value: [0, 40, 0] }],
+        },
+        {
+          bone: 'Hips',
+          component: 'position',
+          mute: true,
+          keyframes: [{ time: 0, value: [1, 2, 3] }],
+        },
+      ],
+    });
+    const [spine, hips] = rowsOf(layerBoneRows(params, 0));
+    expect(spine.rotation).toMatchObject({ text: 'X 5 Z -12.5°', set: true, keyed: false });
+    expect(spine.rotation.title).toContain('Euler ZXY');
+    expect(hips.position).toMatchObject({ text: '—', set: false, keyed: false });
+    expect(hips.rotation.text).toBe('—');
+  });
+
+  it('a quaternion member shows its quaternion (w x y z), keyed or static, as the layer plays it', () => {
+    const s = Math.sin((9 * Math.PI) / 180);
+    const c = Math.cos((9 * Math.PI) / 180);
+    const params = layer({
+      members: [
+        { bone: 'Jaw', rotationMode: 'quaternion', quaternion: [0, s, 0, c] },
+        { bone: 'Tail', rotationMode: 'quaternion' },
+      ],
+      channels: [
+        {
+          // Muted: the jaw plays its static quaternion, not this curve.
+          bone: 'Jaw',
+          component: 'quaternion',
+          mute: true,
+          keyframes: [{ time: 0, value: [1, 0, 0, 0], easing: 'linear' }],
+        },
+        {
+          bone: 'Tail',
+          component: 'quaternion',
+          keyframes: [
+            { time: 0, value: [0, 0, 0, 1], easing: 'linear' },
+            { time: 1, value: [0, 0, 0.6756, 0.7373], easing: 'linear' },
+          ],
+        },
+      ],
+    });
+    const [jaw, tail] = rowsOf(layerBoneRows(params, 0.5));
+    expect(jaw.rotationMode).toBe('quaternion');
+    expect(jaw.rotation).toMatchObject({ text: 'q 0.99 0.00 0.16 0.00', set: true, keyed: false });
+    const q = memberRotationSampler(params.members[1], playedChannels(params.channels))!(0.5);
+    expect(tail.rotation.keyed).toBe(true);
+    expect(tail.rotation.text).toBe(`q ${q[3].toFixed(2)} 0.00 0.00 ${q[2].toFixed(2)}`);
+    expect(tail.rotation.text).not.toBe('q 1.00 0.00 0.00 0.00');
+  });
+
+  it('an ik layer holds no bones: it says what it does instead', () => {
+    const view = layerBoneRows(
+      layer({
+        mode: 'ik',
+        members: [{ bone: 'Ignored', rotationMode: 'XYZ', rotation: [1, 2, 3] }],
+        ik: { root: 'UpperArm', mid: 'Forearm', tip: 'Hand', goal: 'HandCtrl', pole: 'ElbowCtrl' },
+      }),
+      0,
+    );
+    expect(view.kind).toBe('ik');
+    if (view.kind !== 'ik') return;
+    expect(view.note).toContain('holds no bones');
+    expect(view.note).toContain('UpperArm → Forearm → Hand toward HandCtrl');
+    expect(view.note).toContain('ElbowCtrl');
+    const bare = layerBoneRows(layer({ mode: 'ik' }), 0);
+    expect(bare.kind === 'ik' && bare.note).toContain('no chain is set');
+  });
+
+  it('moves with time only while a member plays a key curve (a muted curve, the weight, a non-member: no)', () => {
+    const keys = [{ time: 0, value: [0, 0, 0] }];
+    const member = { bone: 'Head', rotationMode: 'XYZ', rotation: [0, 18, 0] };
+    expect(layerBonesMove(layer({ members: [member] }))).toBe(false);
+    expect(
+      layerBonesMove(
+        layer({
+          members: [member],
+          channels: [{ bone: 'Head', component: 'rotation', keyframes: keys }],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      layerBonesMove(
+        layer({
+          members: [member],
+          channels: [
+            { bone: 'Head', component: 'rotation', mute: true, keyframes: keys },
+            { bone: 'Tail', component: 'position', keyframes: keys },
+            { component: 'weight', keyframes: [{ time: 0, value: 1 }] },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('the imported base layer lists the file’s bone, keyed, its value moving with the playhead', async () => {
+    const { state, base } = await bar();
+    const params = state.nodes[base].params as PoseLayerParams;
+    const at0 = rowsOf(layerBoneRows(params, 0));
+    expect(at0.map((r) => r.bone)).toEqual(params.members.map((m) => m.bone));
+    expect(at0.length).toBeGreaterThan(0);
+    expect(at0[0].rotation.keyed).toBe(true);
+    expect(layerBonesMove(params)).toBe(true);
+    expect(rowsOf(layerBoneRows(params, 0.5))[0].rotation.text).not.toBe(at0[0].rotation.text);
   });
 });

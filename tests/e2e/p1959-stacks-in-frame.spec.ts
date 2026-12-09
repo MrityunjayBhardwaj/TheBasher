@@ -9,6 +9,7 @@
 
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
+import { selectRow } from './_stackCard';
 
 // Works inside the inspector, so both side panels start open (#1952).
 test.use({ sidePanels: 'open' });
@@ -115,9 +116,11 @@ test('the frame draws the picked stack inside itself, and the switch swaps it', 
   await expect(body).toHaveAttribute('data-stack', 'constraints');
   await expect(frame.getByTestId(`constraint-chain-row-${ids.constraint}`)).toBeVisible();
   // #1818 — the stack panel on the object's lane (the Constraints section's body) is the one list:
-  // the constraint is drawn once, and its + Add sits on its row.
+  // the constraint is drawn once, and its + Add is on its row's toolbar once it is picked (#1894 S2).
   await expect(frame.getByTestId('stack-frame-section-stack')).toHaveCount(1);
   await expect(page.getByTestId(`constraint-chain-row-${ids.constraint}`)).toHaveCount(1);
+  await expect(frame.getByTestId(`constraint-chain-add-${ids.constraint}`)).toHaveCount(0);
+  await selectRow(frame.getByTestId(`constraint-chain-row-${ids.constraint}`));
   await expect(frame.getByTestId(`constraint-chain-add-${ids.constraint}`)).toHaveCount(1);
   await expect(page.getByTestId(`modifier-row-${ids.array}`)).toHaveCount(0);
 

@@ -17,8 +17,15 @@ import { typeLabel } from './layerView';
 import { planStackEdit, type StackPlace } from './stackEdit';
 import { laneObjectOf, type StackGroup, type StackNodeRow, type StackRow } from './stackTree';
 
-export { layerView as rowView, nameOf, typeLabel, formatValue } from './layerView';
-export type { Overridden, RowView } from './layerView';
+export {
+  layerView as rowView,
+  mixOf,
+  MIX_NONE_TEXT,
+  nameOf,
+  typeLabel,
+  formatValue,
+} from './layerView';
+export type { MixView, Overridden, RowView } from './layerView';
 
 /** How many rows a collapsed group holds, at any depth, so a closed group still says its size. */
 export function rowCount(rows: readonly StackRow[]): number {
@@ -53,6 +60,32 @@ export function openPaths(rows: readonly StackRow[]): Map<string, readonly strin
   };
   walk(rows, []);
   return paths;
+}
+
+/**
+ * The node a row key stands for, anywhere in the tree: in a group, inside a template, or a "same as"
+ * row. Undefined when no row has the key. An edit names a row by key, and the panel needs the node
+ * behind it however deep it sits, not only among the top rows.
+ */
+export function nodeIdOfKey(rows: readonly StackRow[], key: string): string | undefined {
+  return rowOfKey(rows, key)?.nodeId;
+}
+
+/** The row a key names, anywhere in the tree (as `nodeIdOfKey`). */
+export function rowOfKey(rows: readonly StackRow[], key: string): StackRow | undefined {
+  for (const row of rows) {
+    if (row.key === key) return row;
+    if (row.kind !== 'node') continue;
+    for (const g of row.groups) {
+      const hit = rowOfKey(g.rows, key);
+      if (hit) return hit;
+    }
+    if (row.template) {
+      const hit = rowOfKey(row.template.inside, key);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
 }
 
 /** The empty sockets of a row, where a new route can go: what "+ socket" offers. */

@@ -11,6 +11,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './_fixtures';
+import { selectRow } from './_stackCard';
 
 // #1952 — works inside the outliner / inspector, so it runs with both panels open (see _fixtures).
 test.use({ sidePanels: 'open' });
@@ -30,7 +31,7 @@ const METAL = 'material.metalness';
 
 /** Clicks one of a driver row's edits, which show when a person points at the row. */
 async function rowEdit(page: Page, edit: 'up' | 'down' | 'mute' | 'remove', id: string) {
-  await page.getByTestId(`driver-row-${id}`).hover();
+  await selectRow(page.getByTestId(`driver-row-${id}`));
   await page.getByTestId(`driver-${edit}-${id}`).click();
 }
 

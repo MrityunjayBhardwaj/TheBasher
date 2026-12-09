@@ -245,6 +245,8 @@ describe('ns-2 step 17 — a declared scope is HONOURED, not merely declared', (
     // are: their spine carries a `Matrix4` (the world coming up the chain), which has no component
     // domain, so they declare `unscoped / no-component-domain` and the cross-check has nothing to
     // honour against them.
+    // #1927 — `PoseLayer`, for the same reason: no selection domain names a bone on the pose wire
+    // (a layer picks its bones by name in `members`).
     expect(exempt.sort()).toEqual([
       'ArmatureModifier',
       'CaptureModifier',
@@ -252,6 +254,7 @@ describe('ns-2 step 17 — a declared scope is HONOURED, not merely declared', (
       'FollowPath',
       'Layer',
       'MaterialOverride',
+      'PoseLayer',
       'TrackTo',
       'Transform',
       'UVProjectModifier',

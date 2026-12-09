@@ -36,6 +36,7 @@ import { cameraSoloScope } from './cameraNode';
 import { type ClockedCtx, clockOf, ctxOnClock } from './subjectClock';
 import { hasSoloChannelOn, keyframeChannelsTargeting } from './nodeChannels';
 import { stripTargetsOf } from './stripTargetIndex';
+import { ownKeysOf } from './animate/paramAnimationState';
 
 interface ChannelParams {
   target?: unknown;
@@ -87,6 +88,14 @@ export function resolveEvaluatedParam(
   // 1. Transient wins (the held edit — same precedence as render + transform read).
   const transient = useTransientEditStore.getState().get(nodeId, paramPath);
   if (transient) return { value: transient.value };
+
+  // 1b. A curve the node keeps in its OWN params (#1958): a pose layer's weight. The node's own
+  //     sampler is what its `evaluate` reads, so this is the render's value, not a second copy of
+  //     the interpolation. Unkeyed, it falls through, and the stored param is the base as ever.
+  const own = ownKeysOf(state.nodes, nodeId, paramPath);
+  if (own && own.decl.keysOf(own.params) !== null) {
+    return { value: own.decl.valueAt(own.params, ctx.time.seconds) };
+  }
 
   // 2. Channels — collect EVERY KeyframeChannel* whose (target, paramPath) match
   //    (SAME scan as paramAnimationState.ts:71-77), each EVALUATED and sampled via

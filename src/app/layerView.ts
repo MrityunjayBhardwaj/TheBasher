@@ -27,10 +27,10 @@
 
 import type { z } from 'zod';
 import type { EvaluatorCache } from '../core/dag/evaluator';
-import { getNodeType, mainInputOfType } from '../core/dag/registry';
+import { getNodeType, LAYER_LANES, mainInputOfType, optionLabelOf } from '../core/dag/registry';
 import type { DagState } from '../core/dag/state';
 import { templatesOf } from '../core/dag/templates';
-import type { EvalCtx } from '../core/dag/types';
+import type { EvalCtx, MixNoneReason, OperatorSection } from '../core/dag/types';
 import { poseLayerWeightOf, PoseLayerParams, type PoseLayerMode } from '../nodes/PoseLayer';
 import { rowLaneOfType } from './operatorChain';
 import { resolveEvaluatedParam } from './resolveEvaluatedParam';
@@ -86,7 +86,30 @@ export interface PoseRowView {
   readonly solo: boolean;
 }
 
+/**
+ * The glyph a row leads with, read off the stack its chain declares (`chain.section`), so a row says
+ * what kind of layer it is without a word, and a node with no chain reads as a plain node (#1894 S2).
+ */
+const SECTION_ICON: Readonly<Record<OperatorSection, string>> = {
+  modifier: '◇',
+  material: '◐',
+  effect: '✦',
+  constraint: '⌖',
+  layer: '▤',
+  pose: '≋',
+  none: '•',
+};
+export const PLAIN_ICON = '•';
+
 export interface RowView {
+  /** The row's glyph, from its declared section (`SECTION_ICON`). */
+  readonly icon: string;
+  /**
+   * What a quiet row says beyond its name: only the amounts and modes that are NOT their default
+   * (an influence under 1, a wired one, a pose layer's mode, weight or solo). Null at the defaults,
+   * so a row with nothing unusual reads as its name alone (#1805's quiet rows).
+   */
+  readonly badge: string | null;
   readonly name: string;
   readonly type: string;
   /** What kind of row this is, in a word or two: "constraint", "blend · 3 inputs". */
@@ -185,7 +208,19 @@ export function layerView(
     };
   }
 
+  const badges: string[] = [];
+  if (influence !== null && influence !== '1') badges.push(influence);
+  if (pose) {
+    if (pose.mode !== PoseLayerParams.shape.mode.parse(undefined)) {
+      badges.push(optionLabelOf(row.nodeType, 'mode', pose.mode));
+    }
+    if (pose.weight !== 1) badges.push(`weight ${formatValue(pose.weight)}`);
+    if (pose.solo) badges.push('solo');
+  }
+
   return {
+    icon: def?.chain ? SECTION_ICON[def.chain.section] : PLAIN_ICON,
+    badge: badges.length > 0 ? badges.join(' · ') : null,
     // A node nobody named reads as its type: an id like `data_mw7iys99` says nothing to a person.
     name: nameOf(state, row.nodeId),
     type: typeLabel(state, row.nodeType),
@@ -197,5 +232,98 @@ export function layerView(
     influence,
     muted: mute ? params[mute] === true : null,
     pose,
+  };
+}
+
+/**
+ * What the mix bar shows for the selected layer (#1894 S3), read off its declared `chain.mix` —
+ * never off its kind:
+ *
+ * - `own`: the layer's own params are the blend. `at` is where the amount lives (the layer, its
+ *   `amount` param), `mode` its current mode, `modes` what its lane offers (`LAYER_LANES`).
+ * - `wrap`: the lane wraps the step in small nodes. Until the amount first leaves 1 there is no
+ *   node to hold it (`at` null, `amount` 1); after, `at` is the factor's `Value` node. A factor fed
+ *   by anything else reads `'wired'`: that node owns the number.
+ * - `none`: nothing to mix; `why` is said beside the dimmed bar.
+ *
+ * `amount` is FOLDED (read == render), as the row's badge is. Null for a row with no chain.
+ */
+export type MixView =
+  | {
+      readonly kind: 'own' | 'wrap';
+      readonly amount: number | 'wired';
+      readonly at: { readonly nodeId: string; readonly param: string } | null;
+      readonly mode: string | null;
+      readonly modes: readonly string[];
+      /** What each mode is shown as (`optionLabelOf`): `additive` reads `combine` (#1927). */
+      readonly modeLabels: Readonly<Record<string, string>>;
+    }
+  | { readonly kind: 'none'; readonly why: MixNoneReason };
+
+/** What a dimmed mix bar says, per declared reason. */
+export const MIX_NONE_TEXT: Readonly<Record<MixNoneReason, string>> = {
+  'no-blend': 'Nothing to mix: this step changes what flows through it, it has no amount.',
+  'material-transparency': 'Opacity here is the material’s transparency, not a mix with below.',
+};
+
+const asAmount = (value: unknown): number | 'wired' =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 'wired';
+
+export function mixOf(
+  state: DagState,
+  row: StackNodeRow,
+  ctx: EvalCtx = STATIC_CTX,
+  cache?: EvaluatorCache,
+): MixView | null {
+  const def = getNodeType(row.nodeType);
+  const mix = def?.chain?.mix;
+  const node = state.nodes[row.nodeId];
+  if (!mix || !node) return null;
+  if (mix.kind === 'none') return { kind: 'none', why: mix.why };
+  const read = (nodeId: string, param: string) => {
+    const resolved = resolveEvaluatedParam(state, nodeId, param, ctx, cache);
+    const stored = (state.nodes[nodeId]?.params as Record<string, unknown> | undefined)?.[param];
+    return asAmount(resolved ? resolved.value : stored);
+  };
+  if (mix.kind === 'own') {
+    const params = (node.params ?? {}) as Record<string, unknown>;
+    const lane = rowLaneOfType(row.nodeType);
+    const modes = (lane ? LAYER_LANES[lane]?.modes : undefined) ?? [];
+    const fields = (def?.paramSchema as z.AnyZodObject | undefined)?.shape;
+    const fallback = fields?.[mix.mode]?.safeParse(undefined);
+    const mode = params[mix.mode] ?? (fallback?.success ? fallback.data : null);
+    return {
+      kind: 'own',
+      // A wire into the amount's socket stands in for the param: that wire owns it.
+      amount: node.inputs[mix.amount] !== undefined ? 'wired' : read(row.nodeId, mix.amount),
+      at: { nodeId: row.nodeId, param: mix.amount },
+      mode: typeof mode === 'string' ? mode : null,
+      modes,
+      modeLabels: Object.fromEntries(
+        modes.map((m) => [m, optionLabelOf(row.nodeType, mix.mode, m)]),
+      ),
+    };
+  }
+  const factor = row.blend?.factor;
+  if (!row.blend || !factor) {
+    return {
+      kind: 'wrap',
+      amount: row.blend ? 'wired' : 1,
+      at: null,
+      mode: null,
+      modes: [],
+      modeLabels: {},
+    };
+  }
+  if (state.nodes[factor.node]?.type !== 'Value') {
+    return { kind: 'wrap', amount: 'wired', at: null, mode: null, modes: [], modeLabels: {} };
+  }
+  return {
+    kind: 'wrap',
+    amount: read(factor.node, 'value'),
+    at: { nodeId: factor.node, param: 'value' },
+    mode: null,
+    modes: [],
+    modeLabels: {},
   };
 }

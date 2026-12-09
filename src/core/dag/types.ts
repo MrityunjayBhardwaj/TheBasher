@@ -595,8 +595,18 @@ export type BypassKind =
  * metadata only — the step's world transform still renders through `worldStepFold`
  * (`evaluator.ts`), never through the operator fold, because `worldStep: true` stays on
  * both and the world-path dispatch keys on it alone.
+ *
+ * `'pose'` (#1927) is a character's pose-layer stack, on the `PosedSkeleton` lane: Pose Layer,
+ * added from the Anim Layers tab's "+ Add Layer" or the stack panel on that lane.
  */
-export type OperatorSection = 'modifier' | 'material' | 'effect' | 'constraint' | 'layer' | 'none';
+export type OperatorSection =
+  | 'modifier'
+  | 'material'
+  | 'effect'
+  | 'constraint'
+  | 'layer'
+  | 'pose'
+  | 'none';
 
 /**
  * Why a `none` mix has no amount to blend — the reason the panel shows DIMMED beside the
@@ -653,6 +663,16 @@ export interface ChainDeclaration {
  * (#1894): the blend modes it offers, and whether it wraps a step in small nodes for influence.
  * One `LAYER_LANES` entry per lane; the mask (#1892) joins later.
  */
+/** #1958 — one param whose curve the node keeps in its own params (`NodeDefinition.ownKeys`). */
+export interface OwnKeyedParam {
+  /** The curve's keys as the node stores them (muted or not), or null when it has no curve. */
+  keysOf(params: unknown): readonly { readonly time: number }[] | null;
+  /** The value the node USES at `seconds` — what its own `evaluate` reads, so read == render. */
+  valueAt(params: unknown, seconds: number): unknown;
+  /** Where the curve lives, in the layer form of a channel address (`channelAddress.ts`). */
+  readonly curve: { readonly bone: string; readonly component: string };
+}
+
 export interface LayerLane {
   /** The blend modes a layer on this lane may choose. Empty until a lane carries an `own`-mix layer. */
   readonly modes: readonly string[];
@@ -859,6 +879,21 @@ export interface NodeDefinition<P = unknown, O = unknown> {
    * this field route to the raw-param fallback rendering (D-08 B).
    */
   inspectorSections?: readonly string[];
+  /**
+   * #1958 — params whose keys live INSIDE this node's own params, not in a `KeyframeChannel*`
+   * node aimed at it. A pose layer's weight curve sits in its `channels` list, because a key on
+   * an upstream node cannot reach through to the character on its own. Declared here so the
+   * generic keying doors (the diamond, I, Auto-Key, the read) find the curve where it lives
+   * instead of looking for a channel node that is never there.
+   */
+  ownKeys?: Readonly<Record<string, OwnKeyedParam>>;
+  /**
+   * #1927 — what a person reads an enum param's values as, where that differs from the stored
+   * value: a pose layer's `additive` mode is Blender's Combine (its fold is Combine's, by type), so
+   * it is shown as `combine` while files and the agent keep `additive`. Unlisted values show as
+   * stored. Read through `optionLabelOf`, so every select and badge says the same word.
+   */
+  optionLabels?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
    * #394 (PLAN-3 P6) — where each of this node's params RENDERS: param key →
    * section id. Declared beside the schema, because "which card does this param

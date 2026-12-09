@@ -86,7 +86,7 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     registerAllNodes();
   });
 
-  it('all sixteen operators declare a TOTAL chain — no partial operator exists', () => {
+  it('all seventeen operators declare a TOTAL chain — no partial operator exists', () => {
     expect(operators().map(([type]) => type)).toEqual([
       'ArmatureModifier', // data lane — geometry (#393, the first that DEFORMS over time)
       'ArrayModifier', // data lane — geometry
@@ -100,6 +100,7 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
       'MaterialOverride', // scene lane
       'MaterialOverrideOp', // data lane — material
       'MirrorModifier', // data lane — geometry
+      'PoseLayer', // pose lane — PosedSkeleton (#1927, a layer by the same declaration as the rest)
       'SetMaterialOp', // data lane — material
       'TrackTo', // constraint lane — Matrix4 (#1894 S0b, the first worldStep step)
       'Transform', // scene lane
@@ -142,7 +143,17 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     // components, so `no-component-domain` is the honest answer, not `declined`.
     expect(
       where((c) => c.scope.kind === 'unscoped' && c.scope.why === 'no-component-domain'),
-    ).toEqual(['ColorCorrect', 'FollowPath', 'Layer', 'MaterialOverride', 'TrackTo', 'Transform']);
+    ).toEqual([
+      'ColorCorrect',
+      'FollowPath',
+      'Layer',
+      'MaterialOverride',
+      // #1927 — the pose wire carries bones, but no selection domain names one: a layer picks its
+      // bones by name in `members`, so a component selection has nothing to resolve against.
+      'PoseLayer',
+      'TrackTo',
+      'Transform',
+    ]);
 
     // 🔴 THIS ASSERTED THE EMPTY SET UNTIL ns-2 STEP 17, AND THE ROW DID EXACTLY WHAT IT
     // WAS WRITTEN FOR. `declined` means "could be scoped, is not, YET", and the comment
@@ -217,9 +228,12 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     // (`worldStepFold` / `constraintChain`), not by the `chainBypass` operator machinery this
     // field feeds. `none` is the honest "nothing for THAT machinery to do here"; `muteParamOf`
     // still finds their `mute` through its constraint fallback (`stackEdit.ts`).
+    // #1927 — PoseLayer joins them for the same reason: its `mute` is honoured inside its own
+    // `evaluate`, one decision with solo, not by the `chainBypass` machinery.
     expect(where((c) => c.bypass.kind === 'none')).toEqual([
       'FollowPath',
       'MaterialOverride',
+      'PoseLayer',
       'TrackTo',
       'Transform',
     ]);
@@ -236,7 +250,7 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     }
   });
 
-  it('SECTION is declared; section:none is a SUBSET of bypass:none, the extra two being the constraints', () => {
+  it('SECTION is declared; section:none is a SUBSET of bypass:none, the extras being the constraints and the pose layer', () => {
     expect(where((c) => c.section === 'modifier')).toEqual([
       'ArmatureModifier', // #393
       'ArrayModifier',
@@ -255,6 +269,8 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     expect(where((c) => c.section === 'layer')).toEqual(['Layer']);
     // #1894 S0b — the constraint stack's two members.
     expect(where((c) => c.section === 'constraint')).toEqual(['FollowPath', 'TrackTo']);
+    // #1927 — a character's pose-layer stack: its door is the Anim Layers tab's + Add Layer.
+    expect(where((c) => c.section === 'pose')).toEqual(['PoseLayer']);
     expect(where((c) => c.section === 'none')).toEqual(['MaterialOverride', 'Transform']);
 
     // THE SYMMETRY WAS THE EVIDENCE THE BOUNDARY IS DRAWN RIGHT, and S0b is the "later
@@ -264,13 +280,19 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     // The constraint steps are the first members that belong to a stack (`constraint`) yet
     // declare `bypass: none` — because their mute lives on the WORLD path (`worldStepFold`), not
     // the `chainBypass` machinery. So section:none is now a strict SUBSET of bypass:none, and the
-    // exactly-two extras are the constraints. Two independently-declared fields standing in a
-    // KNOWN relation is still a much stronger signal than either alone, and this is what reds if
+    // extras were exactly the two constraints (the pose layer joined them at #1927). Two
+    // independently-declared fields standing in a KNOWN relation is still a much stronger signal than either alone, and this is what reds if
     // a future declarer breaks it in a way the subset does not explain.
     const noneBypass = where((c) => c.bypass.kind === 'none');
     const noneSection = where((c) => c.section === 'none');
     expect(noneSection.every((t) => noneBypass.includes(t))).toBe(true); // subset
-    expect(noneBypass.filter((t) => !noneSection.includes(t))).toEqual(['FollowPath', 'TrackTo']); // the constraints
+    // #1927 — the pose layer is the third such member, for the same reason: it belongs to a stack
+    // (`pose`) and honours its own mute in `evaluate`.
+    expect(noneBypass.filter((t) => !noneSection.includes(t))).toEqual([
+      'FollowPath',
+      'PoseLayer',
+      'TrackTo',
+    ]);
   });
 
   it('MIX is declared: the constraint steps `wrap`, the Image Layer is `own`, the rest `none`', () => {
@@ -280,7 +302,8 @@ describe('ns-2 step 4 — being an operator is ONE declaration', () => {
     // first and only `own`: its own `opacity` + `blendMode` ARE the blend. The KIND is the finding,
     // not a guess — each declarer was read and matched to what it already does.
     const wrap = ['FollowPath', 'TrackTo'];
-    const own = ['Layer'];
+    // #1927 — a pose layer's weight and blend mode are its own params, as the Image Layer's are.
+    const own = ['Layer', 'PoseLayer'];
     expect(where((c) => c.mix.kind === 'wrap')).toEqual(wrap);
     expect(where((c) => c.mix.kind === 'none')).toEqual(
       operators()

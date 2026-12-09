@@ -3,6 +3,7 @@
 // through the stack panel moves the object the viewport draws, and a refused edit says why.
 
 import { expect, test } from './_fixtures';
+import { selectRow } from './_stackCard';
 import type { Page } from '@playwright/test';
 import { openInspectorSection } from './_inspectorSections';
 
@@ -137,16 +138,15 @@ test('the Constraints card builds, blends, reorders and cuts a chain, and the ob
   });
   await expectAt(page, 'n_box', [-4, 10, 0]);
 
-  // Influence 0.5 through the constraint's own row: half way, and the stack reads it as one row.
+  // Influence 0.5 through the mix bar: half way, and the stack reads it as one row.
   await select(page, 'FollowPath_1');
-  const influence = page.getByTestId('constraint-influence-input');
+  const influence = page.getByTestId('constraint-chain-mix-amount');
   await influence.scrollIntoViewIfNeeded();
   await influence.fill('0.5');
   await expectAt(page, 'n_box', [-2, 7, 0]);
   await select(page, 'n_box');
-  await expect(page.getByTestId('constraint-chain-influence-FollowPath_1')).toContainText(
-    'influence 0.5',
-  );
+  // A quiet row: the influence off its default is the row's badge (#1894 S2).
+  await expect(page.getByTestId('constraint-chain-badge-FollowPath_1')).toHaveText('0.5');
   expect(await rowOrder(page)).toEqual(['FollowPath_1', 'n_box_own_world']);
   // The blend's six small nodes stay folded; only the Value under "factor" is a row of its own.
   expect((await allRows(page)).filter((id) => id.includes('_influence_'))).toEqual([
@@ -155,20 +155,18 @@ test('the Constraints card builds, blends, reorders and cuts a chain, and the ob
 
   // A Track-To after it through "+" (applied last, so drawn on top), then ▼ applies it before the
   // blended Follow Path (▼ = earlier in apply order, last-applied on top).
-  await page.getByTestId('constraint-chain-row-FollowPath_1').hover();
+  await selectRow(page.getByTestId('constraint-chain-row-FollowPath_1'));
   await page.getByTestId('constraint-chain-add-FollowPath_1').click();
   await page.getByTestId('constraint-chain-offer-TrackTo').click();
   expect(await rowOrder(page)).toEqual(['TrackTo_1', 'FollowPath_1', 'n_box_own_world']);
-  await page.getByTestId('constraint-chain-row-TrackTo_1').hover();
+  await selectRow(page.getByTestId('constraint-chain-row-TrackTo_1'));
   await page.getByTestId('constraint-chain-down-TrackTo_1').click();
   expect(await rowOrder(page)).toEqual(['FollowPath_1', 'TrackTo_1', 'n_box_own_world']);
-  await expect(page.getByTestId('constraint-chain-influence-FollowPath_1')).toContainText(
-    'influence 0.5',
-  );
+  await expect(page.getByTestId('constraint-chain-badge-FollowPath_1')).toHaveText('0.5');
   await expectAt(page, 'n_box', [-2, 7, 0]); // a Track-To aiming at nothing moves nothing
 
   // The bottom of the chain can't go: the panel says why, and nothing changes.
-  await page.getByTestId('constraint-chain-row-n_box_own_world').hover();
+  await selectRow(page.getByTestId('constraint-chain-row-n_box_own_world'));
   await page.getByTestId('constraint-chain-remove-n_box_own_world').click();
   await expect(page.getByTestId('constraint-chain-notice')).toContainText(
     'bottom of a constraint chain',
@@ -181,7 +179,7 @@ test('the Constraints card builds, blends, reorders and cuts a chain, and the ob
   await expectAt(page, 'n_box', [-2, 7, 0]);
 
   // Delete it, blend and all: the object is home, and one undo brings the whole blend back.
-  await page.getByTestId('constraint-chain-row-FollowPath_1').hover();
+  await selectRow(page.getByTestId('constraint-chain-row-FollowPath_1'));
   await page.getByTestId('constraint-chain-remove-FollowPath_1').click();
   expect(await rowOrder(page)).toEqual(['TrackTo_1', 'n_box_own_world']);
   await expectAt(page, 'n_box', [0, 4, 0]);

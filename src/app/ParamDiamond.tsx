@@ -102,7 +102,7 @@ export function ParamDiamond({
       if (t === null) return; // Alt off-key → silent no-op
       const del = dispatchMutatorFromUI(
         'mutator.timeline.removeKeyframes',
-        { channelId: resolved.channelId, scope: { time: t } },
+        { ...resolved.address, scope: { time: t } },
         `Delete key ${nodeId}.${paramPath}`,
       );
       if (!del.ok) {

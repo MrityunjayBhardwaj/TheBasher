@@ -204,8 +204,8 @@ describe('G3 — the row is derived from the contract, with no kind-branch', () 
     // #1927 P1 — the forbidden set is DERIVED, not a hardcoded sample. The old literal list
     // (`TrackTo`, `FollowPath`, …) did not include `PoseLayer`, so a `nodeType === 'PoseLayer'`
     // branch would have passed this gate GREEN — a gate blind to the new kind is not a gate. Here
-    // it is every registered node type a stack ROW can BE: a chain declarer (an operator) OR a
-    // `mainInput` node (a layer, like `PoseLayer`). So the day someone branches on ANY layer kind,
+    // it is every registered node type a stack ROW can BE: a chain declarer (an operator, and a
+    // `PoseLayer` since #1927) OR a `mainInput` node (a carrier). So the day someone branches on ANY layer kind,
     // present or future, this reds.
     const layerKinds = listNodeTypes().filter((t) => {
       const def = getNodeType(t);
@@ -289,6 +289,13 @@ describe('#1927 P1 — the row speaks the pose vocabulary, dispatched by LANE no
     expect(poseRow(1.5).pose!.weight).not.toBe(1.5); // able-to-red: the raw, unclamped sample
     expect(poseRow(-0.2).pose!.weight).toBe(0); // off
     expect(poseRow(-0.2).pose!.weight).not.toBe(-0.2); // able-to-red: the raw, unclamped sample
+  });
+
+  it('the badge says only what is off the default: none at override/1/unsoloed (#1894 S2)', () => {
+    expect(poseRow(1).badge).toBeNull();
+    expect(poseRow(0.3).badge).toBe('weight 0.3');
+    // #1927 — the mode reads by its declared word: `additive` folds as Blender's Combine.
+    expect(poseRow(1, { mode: 'additive', solo: true }).badge).toBe('combine · solo');
   });
 
   it('a keyed weight INSIDE [0,1] passes through (the fold uses it verbatim)', () => {
